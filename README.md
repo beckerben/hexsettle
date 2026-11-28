@@ -1,8 +1,10 @@
 # HexSettle
 
-A browser-based hex settlement and trading game for 2 to 10 players. Create a
-game, share a four-letter code, and play from any phone or computer. No
-accounts and nothing to install for players.
+A free online hex board game for 2 to 10 players. Collect wood, brick, sheep,
+wheat and ore, build roads, settlements and cities, and trade your way to 10
+victory points. Create a game, share a four-letter code, and play with friends
+or bots from any phone or computer. No accounts and nothing to install for
+players.
 
 HexSettle is its own game: original name, rules text, artwork and sounds.
 
@@ -21,6 +23,9 @@ HexSettle is its own game: original name, rules text, artwork and sounds.
 
 ## What it does
 
+- The hex board game you expect: roll the dice and collect resources, build
+  roads, settlements and cities, move the robber on a 7, buy development
+  cards, and compete for longest road and largest army
 - Maps from 19 to 61 hexes, generated to suit the number of players
 - Trading between players: offers to everyone or to chosen players,
   counter-offers, and "anything" offers that others answer with a price

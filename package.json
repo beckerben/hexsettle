@@ -1,6 +1,6 @@
 {
   "name": "hexsettle",
-  "description": "A browser-based hex settlement and trading game for 2 to 10 players",
+  "description": "A free online hex settlement and trading board game for 2 to 10 players, played in the browser with friends or bots",
   "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
