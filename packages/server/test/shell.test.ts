@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { siteUrl, withSiteUrl } from '../src/shell';
+import { robotsTxt, siteUrl, sitemapXml, withSiteUrl } from '../src/shell';
 
 describe('app shell', () => {
   const html = '<meta property="og:image" content="/og.png" /><meta name="twitter:image" content="/og.png" />';
@@ -19,5 +19,18 @@ describe('app shell', () => {
     expect(siteUrl('javascript:alert(1)')).toBeNull();
     expect(siteUrl('https://games.example/"><script>')).toBeNull();
     expect(siteUrl('http://localhost:8787')).toBe('http://localhost:8787');
+  });
+
+  it('lets search engines in, keeps them off the usage page, and names the sitemap', () => {
+    expect(robotsTxt('https://games.example')).toBe(
+      'User-agent: *\nDisallow: /review\nDisallow: /api/\nAllow: /\n\nSitemap: https://games.example/sitemap.xml\n',
+    );
+    expect(robotsTxt(null)).not.toContain('Sitemap');
+  });
+
+  it('lists the home page and the policy page in the sitemap', () => {
+    const xml = sitemapXml('https://games.example');
+    expect(xml).toContain('<loc>https://games.example/</loc>');
+    expect(xml).toContain('<loc>https://games.example/policy.html</loc>');
   });
 });

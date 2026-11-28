@@ -8,7 +8,7 @@ import { Hub, type Conn } from './hub';
 import { LIMITS, TokenBucket, WindowCounter, addressOf, sameOrigin } from './limits';
 import { renderReview } from './review';
 import { FileRoomStore } from './roomStore';
-import { siteUrl, withSiteUrl } from './shell';
+import { robotsTxt, siteUrl, sitemapXml, withSiteUrl } from './shell';
 import { Stats, isPrivateAddress } from './stats';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -18,7 +18,7 @@ const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? path.join(here, '../..
 // say). A file here is served in place of the one with the same name in the built client.
 const SITE_DIR = process.env.SITE_DIR ? path.resolve(process.env.SITE_DIR) : null;
 // The address the public reaches this site at, such as https://games.example. Used for the
-// link-preview image, which needs a full address.
+// link-preview image and the sitemap, which need a full address.
 const SITE_URL = siteUrl(process.env.SITE_URL);
 const MAX_MESSAGE_BYTES = 16 * 1024;
 // Set when running behind a reverse proxy that supplies the visitor's address in X-Forwarded-For.
@@ -85,8 +85,20 @@ const server = createServer((req, res) => {
     }
     return;
   }
+  // A site's own robots.txt or sitemap.xml (in SITE_DIR) wins; otherwise they are written here.
+  const own = staticFile(url.pathname);
+  if (!own && url.pathname === '/robots.txt') {
+    res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-cache' });
+    res.end(robotsTxt(SITE_URL));
+    return;
+  }
+  if (!own && url.pathname === '/sitemap.xml') {
+    res.writeHead(SITE_URL ? 200 : 404, { 'content-type': SITE_URL ? 'application/xml; charset=utf-8' : 'text/plain' });
+    res.end(SITE_URL ? sitemapXml(SITE_URL) : 'Not found');
+    return;
+  }
   // Serve the built client; anything that is not a file gets the app shell.
-  const file = staticFile(url.pathname) ?? path.join(CLIENT_DIR, 'index.html');
+  const file = own ?? path.join(CLIENT_DIR, 'index.html');
   if (!existsSync(file)) {
     res.writeHead(503, { 'content-type': 'text/plain' });
     res.end('The client has not been built yet. Run: npm run build');
