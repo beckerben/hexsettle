@@ -1,0 +1,22 @@
+# A minimal way to run HexSettle with Docker: one container, the game on port 8080, and a
+# volume that keeps games in progress and the usage counts across restarts.
+#
+# For a site on the internet, put a reverse proxy with TLS in front, do not publish the port
+# directly, and set TRUST_PROXY=1 once the proxy sets X-Forwarded-For itself (see the README).
+name: hexsettle
+
+services:
+  hexsettle:
+    build: .
+    ports:
+      - "8080:8080"
+    # environment:
+    #   - TRUST_PROXY=1
+    #   - SITE_DIR=/site
+    volumes:
+      - data:/data
+      # - ./site:/site:ro
+    restart: unless-stopped
+
+volumes:
+  data:
