@@ -1,0 +1,17 @@
+{
+  "name": "HexSettle",
+  "short_name": "HexSettle",
+  "description": "A free hex settlement and trading board game for 2 to 10 players. Play with friends or bots.",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#17567e",
+  "theme_color": "#17567e",
+  "categories": ["games"],
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

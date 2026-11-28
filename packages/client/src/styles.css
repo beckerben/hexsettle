@@ -2027,6 +2027,16 @@ select:focus-visible,
   text-align: center;
 }
 
+.home-install {
+  align-self: center;
+  margin-top: 6px;
+}
+
+.home-card .home-install-hint {
+  margin: 6px 0 0;
+  text-align: center;
+}
+
 .side-tabs {
   display: grid;
   grid-template-columns: 1fr 1fr;

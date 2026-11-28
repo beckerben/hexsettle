@@ -40,6 +40,8 @@ HexSettle is its own game: original name, rules text, artwork and sounds.
 - Text chat, a game log, end-of-game statistics
 - Pause and pause requests, public game list and quick play, watching a game
 - A phone layout with the board full-screen and everything else behind tabs
+- Installable: phones and computers can add it to the home screen and open it
+  full-screen like an app, with no app store involved
 - Games are saved and survive a server restart
 
 ## Layout

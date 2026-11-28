@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { MAP_PRESETS, MAX_NAME_LENGTH, MAX_PLAYERS, type OpenGame } from '@hexsettle/engine';
+import { useInstall } from './install';
 import { clientId, hashTarget, saveName, savedName, type Connection } from './net';
 
 /**
@@ -25,6 +26,7 @@ export function Home({ conn }: { conn: Connection }) {
   const trimmed = name.trim();
   const codeReady = /^[A-Za-z]{4}$/.test(code);
   const ready = Boolean(trimmed) && conn.connected;
+  const { install, byHand } = useInstall();
 
   // Keep the list of open games fresh while this screen is showing.
   const { connected, send } = conn;
@@ -135,6 +137,14 @@ export function Home({ conn }: { conn: Connection }) {
               </li>
             ))}
           </ul>
+        )}
+        {install && (
+          <button className="btn btn-small home-install" title="Put HexSettle on your home screen and open it like an app" onClick={install}>
+            Install as an app
+          </button>
+        )}
+        {byHand && (
+          <p className="muted small home-install-hint">To install as an app: tap Share, then “Add to Home Screen”.</p>
         )}
         <p className="home-foot muted small">
           <a href="/policy.html">Privacy and terms</a>
