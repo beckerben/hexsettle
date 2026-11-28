@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,6 +8,7 @@ import { Hub, type Conn } from './hub';
 import { LIMITS, TokenBucket, WindowCounter, addressOf, sameOrigin } from './limits';
 import { renderReview } from './review';
 import { FileRoomStore } from './roomStore';
+import { siteUrl, withSiteUrl } from './shell';
 import { Stats, isPrivateAddress } from './stats';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -16,6 +17,9 @@ const CLIENT_DIR = path.resolve(process.env.CLIENT_DIR ?? path.join(here, '../..
 // Optional folder of files belonging to one particular site (its own privacy and terms page,
 // say). A file here is served in place of the one with the same name in the built client.
 const SITE_DIR = process.env.SITE_DIR ? path.resolve(process.env.SITE_DIR) : null;
+// The address the public reaches this site at, such as https://games.example. Used for the
+// link-preview image, which needs a full address.
+const SITE_URL = siteUrl(process.env.SITE_URL);
 const MAX_MESSAGE_BYTES = 16 * 1024;
 // Set when running behind a reverse proxy that supplies the visitor's address in X-Forwarded-For.
 const TRUST_PROXY = process.env.TRUST_PROXY === '1';
@@ -93,6 +97,10 @@ const server = createServer((req, res) => {
     'content-type': MIME[path.extname(file)] ?? 'application/octet-stream',
     'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
   });
+  if (SITE_URL && path.basename(file) === 'index.html') {
+    res.end(withSiteUrl(readFileSync(file, 'utf8'), SITE_URL));
+    return;
+  }
   createReadStream(file).pipe(res);
 });
 

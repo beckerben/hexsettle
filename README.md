@@ -108,6 +108,7 @@ All settings are environment variables, and all are optional.
 | `DATA_DIR` | unset (`/data` in the container) | Folder for saved games and usage counts. Unset, nothing is kept across a restart. |
 | `CLIENT_DIR` | `packages/client/dist` | Where the built client is. |
 | `SITE_DIR` | unset | Folder of files belonging to your site. A file here is served in place of the one with the same name in the client, so `policy.html` in this folder replaces the privacy and terms page that ships with the game. |
+| `SITE_URL` | unset | The address the public reaches your site at, such as `https://games.example`. Gives the link-preview image a full address, which the sites that show previews of shared links need. |
 | `TRUST_PROXY` | unset | Set to `1` behind a reverse proxy that sets `X-Forwarded-For` itself. The per-address limits and the usage page then use that address. Leave unset otherwise, or visitors could fake their address. |
 | `VITE_SOURCE_URL` | this repository | Build-time. The "Source code" link on the home page. A modified copy should point it at its own source (see License). |
 
@@ -119,6 +120,9 @@ All settings are environment variables, and all are optional.
   with the address it saw, not one the visitor supplied.
 - Replace the privacy and terms page with your own (`SITE_DIR`). The one that
   ships describes what the software does, not who runs your site.
+- Set `SITE_URL` so a shared link shows a preview image. The image is
+  `og.png`; a file of that name in `SITE_DIR` replaces it, which a site under
+  another name will want.
 - Chat is free text and is not moderated. Say so to your players, as the
   shipped page does.
 - The server limits connections and new games per address, the message rate

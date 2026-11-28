@@ -13,6 +13,7 @@ services:
     # environment:
     #   - TRUST_PROXY=1
     #   - SITE_DIR=/site
+    #   - SITE_URL=https://games.example
     volumes:
       - data:/data
       # - ./site:/site:ro
