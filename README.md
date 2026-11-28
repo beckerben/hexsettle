@@ -6,6 +6,10 @@ victory points. Create a game, share a four-letter code, and play with friends
 or bots from any phone or computer. No accounts and nothing to install for
 players.
 
+**Play now at [hexsettle.com](https://hexsettle.com).** The project hosts the
+game there for anyone who wants to start a game without running a server. To
+host your own copy, see [Running it](#running-it).
+
 HexSettle is its own game: original name, rules text, artwork and sounds.
 
 ![A four-player game in progress: the board, the players, building costs and the game log](docs/screenshots/game.png)
@@ -50,6 +54,9 @@ HexSettle is its own game: original name, rules text, artwork and sounds.
 - `packages/client` is the React and SVG interface: home, lobby and game board.
 
 ## Running it
+
+You only need this to host your own copy or to work on the code. To just play,
+use [hexsettle.com](https://hexsettle.com).
 
 You need Node 22 or newer.
 
@@ -188,4 +195,5 @@ that; point it at your own repository (`VITE_SOURCE_URL`).
 
 The license covers the code, not the name. If you run your own copy for the
 public or publish a changed version, please give it a different name and do
-not present it as the original HexSettle site.
+not present it as the original HexSettle site. The original is
+[hexsettle.com](https://hexsettle.com).
