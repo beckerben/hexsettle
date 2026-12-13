@@ -73,8 +73,11 @@ function statusText(room: RoomView): string {
       const waiting = Object.keys(game.pendingDiscards).map((seat) => name(Number(seat)));
       return `Waiting for ${waiting.join(', ')} to discard`;
     }
-    case 'robber':
-      return mine ? 'Move the robber to another hex' : `${who} is moving the robber`;
+    case 'robber': {
+      if (!mine) return `${who} is moving the robber`;
+      const open = new Set(room.legal.flatMap((a) => (a.type === 'moveRobber' ? [a.hex] : []))).size;
+      return open < game.board.hexes.length - 1 ? 'Move the robber: tap a highlighted hex' : 'Move the robber: tap any other hex';
+    }
     case 'main':
       if (!mine) return `${who} is taking a turn`;
       if (game.freeRoads > 0) return `Place ${game.freeRoads} free road${game.freeRoads > 1 ? 's' : ''}`;
@@ -408,9 +411,9 @@ function Players({ room, send }: { room: RoomView; send: Send }) {
               <span className={p.settlementsLeft === 0 ? 'out' : undefined}>{p.settlementsLeft} settlements</span>
               <span className={p.citiesLeft === 0 ? 'out' : undefined}>{p.citiesLeft} cities</span>
             </div>
-            {seated && playing && member && !member.bot && p.id !== room.you && (!member.connected || isHost) && (
+            {seated && playing && member && !member.bot && p.id !== room.you && (member.takeover || isHost) && (
               <div className="player-manage">
-                {!member.connected && (
+                {member.takeover && (
                   <button
                     className="btn btn-small"
                     title="A bot plays this seat until they come back"
@@ -499,7 +502,8 @@ function Log({ room }: { room: RoomView }) {
 
 type Tab = 'cards' | 'players' | 'log' | 'chat' | 'menu';
 
-const NARROW_QUERY = '(max-width: 900px)';
+// Narrow, or short: a phone held sideways is wider than 900px on the big models, but no desktop.
+const NARROW_QUERY = '(max-width: 900px), (max-height: 520px)';
 
 /** True on phone-sized screens, where the layout switches to bottom tabs. */
 function useNarrow(): boolean {
@@ -546,10 +550,16 @@ export function Game({
   room,
   deadline,
   send,
+  connected,
+  resync,
+  seatLink,
 }: {
   room: RoomView;
   deadline: number | null;
   send: (message: ClientMessage) => void;
+  connected: boolean;
+  resync(): void;
+  seatLink: string | null;
 }) {
   const game = room.game!;
   const { legal, you } = room;
@@ -561,16 +571,30 @@ export function Game({
   const [alerts, toggleAlerts] = useAlertsSetting();
   const [resultsOpen, setResultsOpen] = useState(true);
   const [leaving, setLeaving] = useState(false);
+  const [moving, setMoving] = useState(false);
+  /** A short explanation shown over the board, such as why a tap did nothing. */
+  const [hint, setHint] = useState<string | null>(null);
   // Walking out of a game in progress is asked about first; watching, or a finished game, is not.
   const leave = () => (room.you !== null && room.game!.phase !== 'gameOver' ? setLeaving(true) : send({ t: 'leave' }));
   useGameSounds(room);
+  const moveSeat = () => {
+    send({ t: 'seatKey' });
+    setTab(null);
+    setMoving(true);
+  };
 
   // A new turn or phase cancels whatever was half-chosen.
   const stage = `${game.turnNumber}:${game.phase}:${game.currentPlayer}:${game.specialBuildQueue[0] ?? ''}`;
   useEffect(() => {
     setMode(null);
     setDialog(null);
+    setHint(null);
   }, [stage]);
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(null), 6000);
+    return () => clearTimeout(timer);
+  }, [hint]);
 
   const of = <T extends Action['type']>(type: T) =>
     legal.filter((a): a is Extract<Action, { type: T }> => a.type === type);
@@ -588,7 +612,19 @@ export function Game({
     settlements: forced || mode === 'settlement' || mode === null ? settlements.map((a) => a.vertex) : [],
     cities: mode === 'city' || mode === null ? cities.map((a) => a.vertex) : [],
     robber: [...new Set(robberMoves.map((a) => a.hex))],
+    robberBlocked: [],
   };
+  if (robberMoves.length > 0) {
+    spots.robberBlocked = game.board.hexes.map((h) => h.id).filter((id) => !spots.robber.includes(id));
+  }
+  const onRobberBlocked = (hex: number) =>
+    setHint(
+      hex === game.robberHex
+        ? 'The robber is already on that hex. Tap one of the highlighted hexes.'
+        : game.config.friendlyRobber
+          ? 'Friendly robber is on: a hex next to a player with fewer than 3 points is protected. Tap one of the highlighted hexes.'
+          : 'The robber cannot go there. Tap one of the highlighted hexes.',
+    );
 
   const onRobber = (hex: number) => {
     const options = robberMoves.filter((a) => a.hex === hex);
@@ -635,9 +671,25 @@ export function Game({
     if (over) setResultsOpen(true);
   }, [over]);
 
+  const syncDot = (
+    <button
+      className={connected ? 'sync' : 'sync off'}
+      onClick={resync}
+      title={connected ? 'Connected and up to date. Press to fetch the game again.' : 'Connection lost. Reconnecting by itself; press to try now.'}
+      aria-label={connected ? 'Connected. Press to sync now.' : 'Reconnecting. Press to try now.'}
+    >
+      <i />
+      {!connected && <span>Reconnecting</span>}
+    </button>
+  );
+
   const statusBits = (
     <>
-      <span className="status">{statusText(room)}</span>
+      {syncDot}
+      <span className="status">
+        {yourMove && !over && <b className="your-move-tag">Your move</b>}
+        {statusText(room)}
+      </span>
       <Countdown deadline={deadline} mine={yourMove} />
       <Dice dice={game.dice} rollKey={`${game.turnNumber}:${game.dice?.join('-')}`} />
       {over && !resultsOpen && (
@@ -670,11 +722,17 @@ export function Game({
           onSettlement={(vertex) => act({ type: 'placeSettlement', player: seat, vertex })}
           onCity={(vertex) => act({ type: 'buildCity', player: seat, vertex })}
           onRobber={onRobber}
+          onRobberBlocked={onRobberBlocked}
           movable={canAct('takeBackSettlement') ? (game.setup?.lastVertex ?? null) : null}
           onMove={() => act({ type: 'takeBackSettlement', player: seat })}
         />
         <TradePanel room={room} act={act} />
         <PauseRequest room={room} send={send} />
+        {hint && (
+          <button className="board-hint card" onClick={() => setHint(null)}>
+            {hint}
+          </button>
+        )}
         {room.paused && (
           <div className="paused" role="status">
             <div className="card">
@@ -846,6 +904,40 @@ export function Game({
         </Modal>
       )}
 
+      {moving && (
+        <Modal title="Continue in another browser" onClose={() => setMoving(false)}>
+          <p className="muted small">
+            Open this link in the other browser or on the other device and your seat moves there. It works once, and
+            this browser then leaves the game. Anyone with the link can take your seat, so keep it to yourself.
+          </p>
+          {seatLink ? (
+            <>
+              <input className="seat-link" readOnly value={seatLink} onFocus={(e) => e.target.select()} aria-label="Link to move your seat" />
+              <div className="results-buttons">
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(seatLink).then(
+                      () => setHint('Link copied'),
+                      () => setHint('Could not copy. Press and hold the link to copy it.'),
+                    );
+                  }}
+                >
+                  Copy link
+                </button>
+                {typeof navigator.share === 'function' && (
+                  <button className="btn" onClick={() => void navigator.share({ title: 'My HexSettle seat', url: seatLink }).catch(() => {})}>
+                    Share…
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <p className="muted small">Making the link…</p>
+          )}
+        </Modal>
+      )}
+
       {leaving && (
         <Modal title="Leave this game?" onClose={() => setLeaving(false)}>
           <p className="muted small">
@@ -890,7 +982,7 @@ export function Game({
     ];
     return (
       <div className="game phone">
-        <header className="topbar">{statusBits}</header>
+        <header className={yourMove && !over ? 'topbar your-move' : 'topbar'}>{statusBits}</header>
         <PlayerStrip room={room} onOpen={() => setTab((t) => (t === 'players' ? null : 'players'))} />
         {boardArea}
         <footer className="dock">
@@ -939,10 +1031,30 @@ export function Game({
                           Ask to pause
                         </button>
                       )}
+                      {room.you !== null && (
+                        <button className="btn" title="Carry on playing this seat in another browser or on another device" onClick={moveSeat}>
+                          Switch device
+                        </button>
+                      )}
+                      <button
+                        className="btn"
+                        title="Fetch the game from the server again"
+                        onClick={() => {
+                          resync();
+                          setTab(null);
+                        }}
+                      >
+                        Sync now
+                      </button>
                       <button className="btn" onClick={leave}>
                         Leave game
                       </button>
                     </div>
+                    <p className="muted small">
+                      {connected
+                        ? 'Connected. The game checks its connection every few seconds and catches up by itself.'
+                        : 'Connection lost. Reconnecting by itself…'}
+                    </p>
                     <GameDetails room={room} />
                   </div>
                 )}
@@ -983,7 +1095,7 @@ export function Game({
 
   return (
     <div className="game">
-      <header className="topbar">
+      <header className={yourMove && !over ? 'topbar your-move' : 'topbar'}>
         <span className="brand">HexSettle</span>
         <span className="room-chip" title="Game code">
           {room.code}
@@ -1019,6 +1131,11 @@ export function Game({
             onClick={() => send({ t: 'pauseRequest' })}
           >
             Ask to pause
+          </button>
+        )}
+        {room.you !== null && (
+          <button className="btn btn-small" title="Carry on playing this seat in another browser or on another device" onClick={moveSeat}>
+            Switch device
           </button>
         )}
         <button className="btn btn-small" onClick={leave}>

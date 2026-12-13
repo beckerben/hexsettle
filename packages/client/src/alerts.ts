@@ -30,6 +30,50 @@ export function useAlertsSetting(): [boolean, () => void] {
   return [on, toggle];
 }
 
+/**
+ * Keep the screen from dimming and locking while a game is on. A locked phone drops its
+ * connection, and its owner comes back to a turn already played for them. Browsers without
+ * this (older iPhones) simply carry on as before.
+ */
+export function useWakeLock(active: boolean): void {
+  useEffect(() => {
+    const wakeLock = (navigator as Navigator & { wakeLock?: { request(type: 'screen'): Promise<WakeLockSentinel> } }).wakeLock;
+    if (!active || !wakeLock) return;
+    let lock: WakeLockSentinel | null = null;
+    let asking = false;
+    let done = false;
+    const acquire = async () => {
+      if (done || asking || lock || document.visibilityState !== 'visible') return;
+      asking = true;
+      try {
+        const got = await wakeLock.request('screen');
+        if (done) void got.release().catch(() => {});
+        else {
+          lock = got;
+          // The browser drops the lock whenever the page is hidden; it is taken again on return.
+          got.addEventListener('release', () => {
+            if (lock === got) lock = null;
+          });
+        }
+      } catch {
+        // refused (low battery, say): nothing to do
+      } finally {
+        asking = false;
+      }
+    };
+    void acquire();
+    document.addEventListener('visibilitychange', acquire);
+    window.addEventListener('focus', acquire);
+    return () => {
+      done = true;
+      document.removeEventListener('visibilitychange', acquire);
+      window.removeEventListener('focus', acquire);
+      void lock?.release().catch(() => {});
+      lock = null;
+    };
+  }, [active]);
+}
+
 export function useTurnAlerts(yourMove: boolean, enabled: boolean): void {
   const before = useRef<boolean | null>(null);
 

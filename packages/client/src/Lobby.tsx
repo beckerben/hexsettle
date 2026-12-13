@@ -239,7 +239,7 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
                 checked={o.friendlyRobber}
                 onChange={(e) => set({ friendlyRobber: e.target.checked })}
               />
-              <span>Friendly robber (players under 3 points are safe)</span>
+              <span>Friendly robber (no robbing players under 3 points, so early on most hexes are closed to it)</span>
             </label>
           </fieldset>
           {!isHost && <p className="muted small">Only the host can change these.</p>}

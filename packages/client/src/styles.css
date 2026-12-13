@@ -2093,3 +2093,232 @@ select:focus-visible,
 .spot-move:hover .spot-move-ring {
   stroke: var(--accent);
 }
+
+/* Whose turn it is: the player to move has a border that flashes, on the strip and in the list. */
+
+.strip-chip.active,
+.player.active {
+  animation: turn-flash 1s ease-in-out infinite;
+}
+
+.strip-chip.active .strip-name::before,
+.player.active .member-name::before {
+  content: '▶ ';
+}
+
+@keyframes turn-flash {
+  0%,
+  100% {
+    box-shadow: 0 0 0 2.5px var(--accent);
+  }
+  50% {
+    box-shadow: 0 0 0 4px #fff, 0 0 12px 5px var(--accent);
+  }
+}
+
+/* When the move is yours the bar across the top says so and glows too. */
+
+.topbar.your-move {
+  animation: bar-flash 1.2s ease-in-out infinite;
+  border-bottom-color: var(--accent);
+}
+
+@keyframes bar-flash {
+  0%,
+  100% {
+    background: var(--panel);
+  }
+  50% {
+    background: #fbe3c2;
+  }
+}
+
+.your-move-tag {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  vertical-align: 2px;
+}
+
+/* Robber: where it may go is outlined and pulses; where it may not is dimmed. */
+
+.board:not(.quiet) .spot-hex {
+  fill: rgba(255, 255, 255, 0.3);
+  stroke-width: 4;
+  stroke-dasharray: 9 6;
+  stroke-opacity: 1;
+  animation: pulse 1.1s ease-in-out infinite;
+}
+
+.hex-blocked {
+  fill: rgba(12, 22, 32, 0.5);
+  cursor: not-allowed;
+}
+
+.board-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 9px 13px;
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  text-align: center;
+  cursor: pointer;
+  border: 2px solid var(--accent);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+}
+
+/* Connection light: green when live, amber and blinking while reconnecting. Press to sync. */
+
+.sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--danger);
+  cursor: pointer;
+}
+
+.sync i {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #3aa857;
+  box-shadow: 0 0 0 2px rgba(58, 168, 87, 0.25);
+}
+
+.sync.off i {
+  background: var(--accent);
+  box-shadow: 0 0 0 2px rgba(224, 135, 42, 0.3);
+  animation: pulse 0.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .strip-chip.active,
+  .player.active,
+  .topbar.your-move,
+  .board:not(.quiet) .spot-hex,
+  .sync.off i {
+    animation: none;
+  }
+
+  .topbar.your-move {
+    background: #fbe3c2;
+  }
+}
+
+/* Phones have no room for the tag: the glowing bar and the flashing chip say it there. */
+.phone .your-move-tag {
+  display: none;
+}
+
+/* In a game the page itself never scrolls, so a downward swipe must not reload it mid-turn.
+   The connection light and "Sync now" in the menu fetch the game again when that is wanted. */
+html:has(.game),
+html:has(.game) body {
+  overscroll-behavior-y: none;
+}
+
+/* Awards on the phone strip drop to a line of their own instead of being cut off. */
+.strip-stats {
+  flex-wrap: wrap;
+  row-gap: 1px;
+}
+
+.strip-award {
+  flex: none;
+}
+
+.toast-update {
+  background: #1f6f43;
+  cursor: pointer;
+}
+
+.seat-link {
+  width: 100%;
+  font: inherit;
+  font-size: 0.85rem;
+  padding: 8px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  margin-bottom: 10px;
+}
+
+/* A phone held sideways: little height, plenty of width. The players go down the left side
+   and the hand, buttons and tabs share one row, so the board keeps most of the height. */
+@media (orientation: landscape) and (max-height: 520px) {
+  .game.phone {
+    grid-template-columns: minmax(118px, 20%) minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas:
+      'top top'
+      'strip board'
+      'dock dock';
+  }
+
+  .phone .topbar {
+    padding: 3px 10px;
+  }
+
+  .phone .strip {
+    /* Columns of six, however many are playing (the count per row set from script is for portrait). */
+    grid-template-columns: none !important;
+    grid-template-rows: repeat(6, auto);
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    align-content: start;
+    border-bottom: 0;
+    border-right: 1.5px solid var(--line);
+    overflow-y: auto;
+  }
+
+  .phone .dock {
+    display: flex;
+    align-items: stretch;
+  }
+
+  .phone .dock-row {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 8px;
+  }
+
+  .phone .tabs {
+    grid-template-columns: repeat(5, auto);
+    border-top: 0;
+    border-left: 1.5px solid var(--line);
+  }
+
+  .phone .tab {
+    padding: 6px 9px;
+  }
+
+  .phone .sheet {
+    max-height: calc(100dvh - 96px);
+  }
+}
+
+/* A long label must not squeeze its checkbox. */
+.check input {
+  flex: none;
+}
