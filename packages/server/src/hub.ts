@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import {
   BOT_LEVELS,
   DEFAULT_ROOM_OPTIONS,
@@ -56,6 +56,12 @@ interface Seat {
   chatTimes?: number[];
   /** When this player last asked the table for a pause. */
   askedPauseAt?: number;
+  /** When this player's connection went during a game (0 if they chose to leave). */
+  awaySince?: number;
+  /** Times in a row the clock has run out on this player without a move of their own. */
+  strikes?: number;
+  /** A one-time key that moves this seat to another browser. */
+  transferKey?: string;
 }
 
 interface Room {
@@ -76,6 +82,10 @@ interface Room {
   deadline: number | null;
   /** When the step being timed began. */
   stageStartedAt: number;
+  /** The step's clock was cut short because whoever must act was away when it began. */
+  shortened: boolean;
+  /** Counts every change sent out, so a device can tell whether it has missed one. */
+  rev: number;
   turnTimer: ReturnType<typeof setTimeout> | null;
   paused: boolean;
   /** Time that was left on the clock when the host paused. */
@@ -116,6 +126,8 @@ const IDLE_ROOM_MS = 12 * 60 * 60 * 1000;
 const TURN_CAP_FACTOR = 5;
 /** A player who has left gets only this long, so the table is not kept waiting. */
 const AWAY_LIMIT_MS = 8_000;
+/** Someone connected who lets the clock run out this many times in a row is treated as away until they move. */
+const IDLE_STRIKES = 2;
 /** A request to pause stands this long, and one player may ask this often. */
 const PAUSE_REQUEST_MS = 30_000;
 const PAUSE_REQUEST_EVERY_MS = 60_000;
@@ -144,6 +156,13 @@ export interface HubOptions {
   hostGraceMs?: number;
   /** After a restart, how long a lobby keeps the seats of people who have not come back yet. */
   restoreGraceMs?: number;
+  /**
+   * During a game, how long a player's connection must have been gone before the others may let
+   * a bot play for them, so a phone that blinks out for a few seconds is left alone.
+   */
+  takeoverWaitMs?: number;
+  /** Identifies the client files being served. Browsers still running older ones are told to reload. */
+  build?: string;
   /** Told about games starting and ending, for usage statistics. */
   onEvent?: (event: HubEvent) => void;
   /** Random whole number from 0 up to (not including) n. Tests pass a repeatable one. */
@@ -204,6 +223,8 @@ export class Hub {
   private store: RoomStore | null;
   private lobbyGraceMs: number;
   private hostGraceMs: number;
+  private takeoverWaitMs: number;
+  private build: string | undefined;
 
   constructor(options: HubOptions = {}) {
     this.botDelayMs = options.botDelayMs ?? 900;
@@ -214,6 +235,8 @@ export class Hub {
     this.onEvent = options.onEvent ?? (() => {});
     this.lobbyGraceMs = options.lobbyGraceMs ?? 0;
     this.hostGraceMs = options.hostGraceMs ?? 0;
+    this.takeoverWaitMs = options.takeoverWaitMs ?? 0;
+    this.build = options.build;
     this.store = options.store ?? null;
     if (this.store) {
       for (const saved of this.store.load()) this.restore(saved);
@@ -248,6 +271,7 @@ export class Hub {
           clientId: s.clientId,
           name: s.name,
           conn: null,
+          awaySince: Date.now(),
           ...(s.bot ? { bot: s.bot } : {}),
           ...(s.bot && s.standIn ? { standIn: true } : {}),
         })),
@@ -262,6 +286,8 @@ export class Hub {
         stageKey: null,
         deadline: null,
         stageStartedAt: 0,
+        shortened: false,
+        rev: 0,
         turnTimer: null,
         paused: false,
         pausedLeftMs: null,
@@ -381,6 +407,8 @@ export class Hub {
           stageKey: null,
           deadline: null,
           stageStartedAt: 0,
+          shortened: false,
+          rev: 0,
           turnTimer: null,
           paused: false,
           pausedLeftMs: null,
@@ -402,6 +430,7 @@ export class Hub {
         if (existing) {
           // Same browser coming back: take the seat over from any old connection.
           delete existing.goneAt;
+          delete existing.awaySince;
           if (existing.clientId === room.hostId) delete room.hostGoneAt;
           if (existing.bot) {
             // A bot was minding the seat; its owner plays on from here.
@@ -417,6 +446,7 @@ export class Hub {
           if (this.where.get(conn) !== room) this.detach(conn);
           existing.conn = conn;
           if (!room.state) existing.name = cleanName(msg.name);
+          this.restoreClock(room, room.seats.indexOf(existing));
         } else {
           if (room.state) throw new UserError('That game has already started. You can watch it instead.');
           if (room.seats.length >= room.options.maxPlayers) throw new UserError('That game is full');
@@ -449,6 +479,37 @@ export class Hub {
 
       case 'list': {
         conn.send({ t: 'games', games: this.openGames() });
+        return;
+      }
+
+      case 'ping': {
+        // Proof for the device that the connection is alive, and a second chance at anything it missed.
+        const room = this.where.get(conn);
+        conn.send({ t: 'pong', inRoom: room !== undefined, ...(this.build ? { build: this.build } : {}) });
+        if (room && msg.rev !== room.rev) {
+          const seat = room.seats.findIndex((s) => s.conn === conn);
+          conn.send({ t: 'room', room: this.view(room, seat < 0 ? null : seat) });
+        }
+        return;
+      }
+
+      case 'claim': {
+        // The seat's owner made a key in one browser and opened it in this one.
+        const room = this.findRoom(msg.code);
+        const clientId = cleanClientId(msg.clientId);
+        const key = typeof msg.key === 'string' ? msg.key : '';
+        const target = key.length >= 16 ? room.seats.find((s) => s.transferKey === key && isPerson(s)) : undefined;
+        if (!target) throw new UserError('That link has already been used or is no longer valid');
+        if (room.seats.some((s) => s !== target && s.clientId === clientId)) {
+          throw new UserError('This browser already has another seat in that game');
+        }
+        delete target.transferKey;
+        const old = target.clientId;
+        if (room.hostId === old) room.hostId = clientId;
+        if (room.pauseRequest?.clientId === old) room.pauseRequest.clientId = clientId;
+        for (const entry of room.chat) if (entry.clientId === old) entry.clientId = clientId;
+        target.clientId = clientId;
+        this.dispatch(conn, { t: 'join', code: room.code, name: target.name, clientId });
         return;
       }
 
@@ -541,7 +602,7 @@ export class Hub {
         const timer = setTimeout(() => {
           if (room.pauseRequest?.id !== id || this.rooms.get(room.code) !== room) return;
           room.pauseRequest = null;
-          this.broadcast(room);
+          this.guarded(room, 'update', () => this.broadcast(room));
         }, PAUSE_REQUEST_MS);
         timer.unref?.();
         room.pauseRequest = { id, clientId: asker.clientId, timer };
@@ -588,6 +649,7 @@ export class Hub {
         const forGood = msg.forGood === true;
         if (forGood && !isHost) throw new UserError('Only the host can remove a player');
         if (!forGood && target.conn) throw new UserError('That player is still here');
+        if (!forGood && !this.mayTakeOver(target)) throw new UserError('Give them a moment to reconnect first');
         target.bot = newBotMemo('normal', 1 + this.rand(2 ** 31 - 2));
         if (forGood) {
           this.dismiss(target, 'The host removed you from the game');
@@ -619,8 +681,18 @@ export class Hub {
         const action = { ...msg.action, player: seat };
         if ('dice' in action) delete action.dice;
         this.play(room, action);
+        // A move of their own shows the player is here.
+        delete room.seats[seat].strikes;
         this.extendClock(room, seat);
         break;
+      }
+
+      case 'seatKey': {
+        if (seat < 0) throw new UserError('You are watching this game');
+        const mine = room.seats[seat];
+        mine.transferKey ??= randomBytes(16).toString('hex');
+        conn.send({ t: 'seatKey', key: mine.transferKey });
+        return;
       }
 
       case 'chat': {
@@ -787,7 +859,7 @@ export class Hub {
     const quick = state.phase === 'discard' || state.trade !== null;
     room.botTimer = setTimeout(() => {
       room.botTimer = null;
-      this.botStep(room);
+      this.guarded(room, 'bot move', () => this.botStep(room));
     }, quick ? this.botQuickDelayMs : this.botDelayMs);
     room.botTimer.unref?.();
   }
@@ -801,18 +873,18 @@ export class Hub {
       if (!memo) continue;
       const legal = legalActions(state, seat);
       if (legal.length === 0) continue;
-      let action = botAction(state, seat, memo, Date.now());
-      if (!action) {
-        waiting = true;
-        continue;
-      }
+      let action: Action | null = null;
       try {
+        action = botAction(state, seat, memo, Date.now());
+        if (!action) {
+          waiting = true;
+          continue;
+        }
         this.play(room, action);
       } catch (error) {
         // A bot must never stall the table: fall back to its last listed option (ending the turn, usually).
-        console.error(`Bot in seat ${seat} chose an illegal move`, action, error);
-        action = Hub.safest(legal);
-        this.play(room, action);
+        console.error(`Bot in seat ${seat} failed to move`, action, error);
+        this.play(room, Hub.safest(legal));
       }
       this.broadcast(room);
       return;
@@ -821,7 +893,7 @@ export class Hub {
     if (!waiting || room.botTimer) return;
     room.botTimer = setTimeout(() => {
       room.botTimer = null;
-      this.botStep(room);
+      this.guarded(room, 'bot move', () => this.botStep(room));
     }, this.botRecheckMs);
     room.botTimer.unref?.();
   }
@@ -886,8 +958,26 @@ export class Hub {
     if (key === room.stageKey) return;
     room.stageKey = key;
     room.stageStartedAt = Date.now();
-    const away = Hub.waitingOn(state).every((seat) => !room.seats[seat]?.conn && !room.seats[seat]?.bot);
+    // Away: no connection, or connected but letting every clock run out.
+    const away = Hub.waitingOn(state).every((seat) => {
+      const s = room.seats[seat];
+      return !s?.bot && (!s?.conn || (s.strikes ?? 0) >= IDLE_STRIKES);
+    });
+    room.shortened = away && limit > AWAY_LIMIT_MS;
     this.setDeadline(room, Date.now() + (away ? Math.min(limit, AWAY_LIMIT_MS) : limit));
+  }
+
+  /**
+   * A player whose connection dropped for a moment is back while the short "away" clock is
+   * still running on their own step: give them what is left of the normal time instead.
+   */
+  private restoreClock(room: Room, seat: number): void {
+    const state = room.state;
+    if (!state || !room.shortened || room.paused || room.deadline === null) return;
+    if (Hub.stageOf(state) !== room.stageKey || !Hub.waitingOn(state).includes(seat)) return;
+    room.shortened = false;
+    const full = room.stageStartedAt + Hub.limitFor(room, state);
+    if (full > room.deadline) this.setDeadline(room, full);
   }
 
   private setDeadline(room: Room, at: number): void {
@@ -895,7 +985,7 @@ export class Hub {
     if (room.turnTimer) clearTimeout(room.turnTimer);
     room.turnTimer = setTimeout(() => {
       room.turnTimer = null;
-      this.timeUp(room);
+      this.guarded(room, 'time-out', () => this.timeUp(room));
     }, Math.max(0, at - Date.now()));
     room.turnTimer.unref?.();
   }
@@ -939,16 +1029,35 @@ export class Hub {
     const auto = (seat: number, choose: (state: GameState) => Action | null): void => {
       const state = room.state!;
       const fallback = legalActions(state, seat);
-      const action = choose(state) ?? Hub.safest(fallback);
+      let action: Action | null = null;
+      try {
+        action = choose(state);
+      } catch (error) {
+        console.error('Could not choose an automatic move', error);
+      }
+      action ??= Hub.safest(fallback);
       if (!action) return;
       if (!told.has(seat)) {
         told.add(seat);
-        this.addLog(room, `${room.seats[seat]?.name ?? `Player ${seat + 1}`} ran out of time`, seat);
+        const who = room.seats[seat];
+        const name = who?.name ?? `Player ${seat + 1}`;
+        this.addLog(room, `${name} ran out of time`, seat);
+        if (who?.conn && !who.bot) {
+          who.strikes = (who.strikes ?? 0) + 1;
+          if (who.strikes === IDLE_STRIKES) {
+            this.addLog(room, `${name} does not seem to be playing: their turns are short until they make a move`, seat);
+          }
+        }
       }
       try {
         this.play(room, action);
       } catch (error) {
         console.error('Automatic move failed', action, error);
+        try {
+          this.play(room, Hub.safest(fallback));
+        } catch {
+          // nothing more to try; the next time-out has another go
+        }
       }
     };
     const asBot = (seat: number) => (state: GameState) => botAction(state, seat, newBotMemo());
@@ -984,6 +1093,30 @@ export class Hub {
       }
     }
     this.broadcast(room);
+  }
+
+  /**
+   * Run something a timer started. A mistake in there must cost one move in one game, never
+   * the server: an error thrown from a timer would otherwise stop the whole process.
+   */
+  private guarded(room: Room, what: string, run: () => void): void {
+    try {
+      run();
+    } catch (error) {
+      console.error(`Unexpected error during a ${what} in game ${room.code}`, error);
+      try {
+        // Carry on from whatever state the game is in.
+        if (this.rooms.get(room.code) === room) this.broadcast(room);
+      } catch (again) {
+        console.error(`Game ${room.code} could not be carried on`, again);
+      }
+    }
+  }
+
+  /** Others may let a bot play for this person: they are gone, and have been for long enough. */
+  private mayTakeOver(seat: Seat): boolean {
+    if (seat.conn || seat.bot) return false;
+    return seat.awaySince === undefined || Date.now() - seat.awaySince >= this.takeoverWaitMs;
   }
 
   private close(room: Room): void {
@@ -1088,21 +1221,32 @@ export class Hub {
     const seat = room.seats.find((s) => s.conn === conn);
     if (seat) {
       seat.conn = null;
+      delete seat.strikes;
       if (room.pauseRequest?.clientId === seat.clientId) this.dropPauseRequest(room);
+      if (room.state) {
+        seat.awaySince = dropped ? Date.now() : 0;
+        if (dropped && this.takeoverWaitMs > 0) {
+          // Let the table know once the wait is over, so the "let a bot play" button appears.
+          const timer = setTimeout(() => {
+            if (this.rooms.get(room.code) === room && !seat.conn && !seat.bot) this.guarded(room, 'update', () => this.broadcast(room));
+          }, this.takeoverWaitMs + 20);
+          timer.unref?.();
+        }
+      }
       if (room.state && seat.clientId === room.hostId) {
         // Only the host can pause and resume, so a host who goes must not strand everyone else:
         // at once when they chose to leave, after a wait when the connection dropped.
         room.hostGoneAt = dropped ? Date.now() : 0;
         if (dropped && this.hostGraceMs > 0) {
           const timer = setTimeout(() => {
-            if (this.rooms.get(room.code) === room && room.hostGoneAt !== undefined) this.broadcast(room);
+            if (this.rooms.get(room.code) === room && room.hostGoneAt !== undefined) this.guarded(room, 'update', () => this.broadcast(room));
           }, this.hostGraceMs + 20);
           timer.unref?.();
         }
       }
       if (!room.state && !room.restored && dropped && this.lobbyGraceMs > 0) {
         seat.goneAt = Date.now();
-        const timer = setTimeout(() => this.pruneLobby(room), this.lobbyGraceMs);
+        const timer = setTimeout(() => this.guarded(room, 'lobby tidy-up', () => this.pruneLobby(room)), this.lobbyGraceMs);
         timer.unref?.();
       } else if (!room.state && !room.restored) {
         // Before the game starts a seat is not worth holding once its owner has chosen to leave.
@@ -1127,6 +1271,7 @@ export class Hub {
     const state = room.state;
     return {
       code: room.code,
+      rev: room.rev,
       status: !state ? 'lobby' : state.phase === 'gameOver' ? 'finished' : 'playing',
       host: Math.max(0, room.seats.findIndex((s) => s.clientId === room.hostId)),
       you: seat,
@@ -1137,6 +1282,7 @@ export class Hub {
         bot: s.bot !== undefined,
         ...(s.bot ? { level: s.bot.level } : {}),
         ...(s.bot && s.standIn ? { standIn: true } : {}),
+        ...(state && state.phase !== 'gameOver' && this.mayTakeOver(s) ? { takeover: true } : {}),
       })),
       options: room.options,
       game: state ? viewFor(state, seat, { hideBank: room.options.hideBank }) : null,
@@ -1163,6 +1309,7 @@ export class Hub {
     this.passHostIfDue(room);
     this.persist(room);
     this.updateClock(room);
+    room.rev += 1;
     room.seats.forEach((seat, i) => seat.conn?.send({ t: 'room', room: this.view(room, i) }));
     if (room.watchers.size > 0) {
       const view = this.view(room, null);

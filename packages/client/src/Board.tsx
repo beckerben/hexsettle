@@ -6,14 +6,16 @@ import { PLAYER_COLORS, RESOURCE_COLORS, RESOURCE_LABELS, TERRAIN_COLORS } from 
 const SIZE = 60;
 const PAD = 84;
 const MAX_ZOOM = 4;
-/** A press that moves further than this (in pixels) is a drag, not a click. */
-const DRAG_THRESHOLD = 6;
+/** A press that ends up further than this (in pixels) from where it began is a drag, not a click. */
+const DRAG_THRESHOLD = 8;
 
 export interface Spots {
   roads: number[];
   settlements: number[];
   cities: number[];
   robber: number[];
+  /** Hexes the robber may not go to right now. Shown dimmed; tapping one explains why. */
+  robberBlocked: number[];
 }
 
 interface Props {
@@ -29,6 +31,7 @@ interface Props {
   onSettlement(vertex: number): void;
   onCity(vertex: number): void;
   onRobber(hex: number): void;
+  onRobberBlocked?(hex: number): void;
 }
 
 type Point = { x: number; y: number };
@@ -71,6 +74,8 @@ function useZoomPan(base: Box, boardKey: string) {
   const home: View = { k: 1, cx: base.x + base.w / 2, cy: base.y + base.h / 2 };
   const [view, setView] = useState<View>(home);
   const pointers = useRef(new Map<number, Point>());
+  /** Where each press began. */
+  const starts = useRef(new Map<number, Point>());
   const dragged = useRef(0);
   const baseRef = useRef(base);
   baseRef.current = base;
@@ -116,7 +121,14 @@ function useZoomPan(base: Box, boardKey: string) {
 
   const onPointerDown = (event: ReactPointerEvent<SVGSVGElement>) => {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    // A first finger means no other is down: forget any whose lift was never reported (a system
+    // gesture can swallow it), or this tap would be read as a pinch.
+    if (event.isPrimary) {
+      pointers.current.clear();
+      starts.current.clear();
+    }
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    starts.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (pointers.current.size === 1) dragged.current = 0;
   };
 
@@ -126,7 +138,10 @@ function useZoomPan(base: Box, boardKey: string) {
     const now = { x: event.clientX, y: event.clientY };
     const others = [...pointers.current.entries()].filter(([id]) => id !== event.pointerId).map(([, p]) => p);
     pointers.current.set(event.pointerId, now);
-    dragged.current += Math.abs(now.x - last.x) + Math.abs(now.y - last.y);
+    // Measured from where the press began: a fingertip trembles as it taps, and adding up
+    // every little movement would turn a tap into a drag and lose the click.
+    const start = starts.current.get(event.pointerId) ?? last;
+    dragged.current = Math.max(dragged.current, Math.hypot(now.x - start.x, now.y - start.y));
     if (dragged.current <= DRAG_THRESHOLD) return;
     // Capture only once it is clearly a drag; capturing earlier would swallow clicks on the board.
     if (!event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.setPointerCapture(event.pointerId);
@@ -145,6 +160,7 @@ function useZoomPan(base: Box, boardKey: string) {
 
   const onPointerEnd = (event: ReactPointerEvent<SVGSVGElement>) => {
     pointers.current.delete(event.pointerId);
+    starts.current.delete(event.pointerId);
   };
 
   /** The click that ends a drag must not place a piece. */
@@ -166,7 +182,7 @@ function useZoomPan(base: Box, boardKey: string) {
   };
 }
 
-export function Board({ game, you, quiet = false, spots, movable = null, onMove, onRoad, onSettlement, onCity, onRobber }: Props) {
+export function Board({ game, you, quiet = false, spots, movable = null, onMove, onRoad, onSettlement, onCity, onRobber, onRobberBlocked }: Props) {
   const { board } = game;
   const centers = board.hexes.map((h) => hexCenter(h, SIZE));
   const points = board.vertices.map((v) => vertexPosition(v, SIZE));
@@ -300,6 +316,9 @@ export function Board({ game, you, quiet = false, spots, movable = null, onMove,
         </g>
 
         <g>
+          {spots.robberBlocked.map((hexId) => (
+            <polygon key={hexId} className="hex-blocked" points={hexPoints(hexId)} onClick={() => onRobberBlocked?.(hexId)} />
+          ))}
           {spots.robber.map((hexId) => (
             <polygon key={hexId} className="spot spot-hex" points={hexPoints(hexId)} onClick={() => onRobber(hexId)} />
           ))}

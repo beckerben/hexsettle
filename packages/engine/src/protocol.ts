@@ -69,6 +69,8 @@ export interface Member {
   level?: BotLevel;
   /** A bot playing for a person who may come back and take the seat again. */
   standIn?: boolean;
+  /** This person has been away long enough that the others may let a bot play for them. */
+  takeover?: boolean;
 }
 
 /** A game waiting for players, as shown in the public list. */
@@ -100,6 +102,8 @@ export const MAX_CHAT_LENGTH = 240;
 
 export interface RoomView {
   code: string;
+  /** Counts up every time the room changes, so a device can tell whether it has the latest. */
+  rev: number;
   status: 'lobby' | 'playing' | 'finished';
   /** Seat of the host. */
   host: number;
@@ -132,6 +136,15 @@ export type ClientMessage =
   | { t: 'pauseRequest' }
   | { t: 'pauseAgree' }
   | { t: 'list' }
+  /**
+   * Sent every few seconds to prove the connection still works. `rev` is the newest room this
+   * device has seen; if the server has moved on, it sends the room again.
+   */
+  | { t: 'ping'; rev?: number }
+  /** Ask for a one-time key that moves your seat to another browser or device. */
+  | { t: 'seatKey' }
+  /** Take over the seat a key was made for. The browser that had it loses it. */
+  | { t: 'claim'; code: string; key: string; clientId: string }
   | { t: 'quickPlay'; name: string; clientId: string }
   | { t: 'removeBot'; seat: number }
   /** In the lobby: take a person out of the game. Host only. */
@@ -151,6 +164,9 @@ export type ServerMessage =
   | { t: 'room'; room: RoomView }
   | { t: 'games'; games: OpenGame[] }
   | { t: 'error'; message: string }
+  /** Answer to a ping. `inRoom` is false when this connection is not seated in or watching any game. */
+  | { t: 'pong'; inRoom: boolean; build?: string }
+  | { t: 'seatKey'; key: string }
   | { t: 'left' };
 
 export const MAX_NAME_LENGTH = 16;

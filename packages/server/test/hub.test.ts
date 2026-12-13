@@ -407,8 +407,10 @@ describe('rooms', () => {
       hub.handle(conns[0], { t: 'start' });
       expect(conns[0].room.timeLeftMs).toBe(30_000);
 
-      // Nobody touches anything: the whole setup is placed for them, a settlement and road per time limit.
-      for (let i = 0; i < 4; i++) vi.advanceTimersByTime(30_000);
+      // Nobody touches anything: the whole setup is placed for them, a settlement and road per time limit
+      // (a shorter one once a player has let the clock run out twice).
+      const phase = () => conns[0].room.game!.phase;
+      for (let i = 0; i < 120 && phase() === 'setup'; i++) vi.advanceTimersByTime(1_000);
       const afterSetup = conns[0].room;
       expect(afterSetup.game!.phase).toBe('roll');
       expect(afterSetup.game!.buildings.filter(Boolean)).toHaveLength(4);
@@ -416,9 +418,10 @@ describe('rooms', () => {
 
       // Then the dice are rolled for them, and after another limit the turn ends.
       const first = afterSetup.game!.currentPlayer;
-      vi.advanceTimersByTime(30_000);
+      for (let i = 0; i < 30 && conns[0].room.game!.dice === null; i++) vi.advanceTimersByTime(1_000);
       expect(conns[0].room.game!.dice).not.toBeNull();
-      for (let i = 0; i < 4 && conns[0].room.game!.currentPlayer === first; i++) vi.advanceTimersByTime(30_000);
+      expect(conns[0].room.game!.currentPlayer).toBe(first);
+      for (let i = 0; i < 120 && conns[0].room.game!.currentPlayer === first; i++) vi.advanceTimersByTime(1_000);
       expect(conns[0].room.game!.currentPlayer).not.toBe(first);
     });
 
@@ -828,5 +831,74 @@ describe('rooms', () => {
       expect(errors).toHaveBeenCalledTimes(2);
       errors.mockRestore();
     });
+  });
+});
+
+describe('keeping devices in step', () => {
+  it('numbers each change to a room and answers a ping', () => {
+    const hub = new Hub();
+    const { conns } = seated(hub, 2);
+    const before = conns[0].room.rev;
+    hub.handle(conns[0], { t: 'options', options: { victoryPoints: 12 } });
+    expect(conns[0].room.rev).toBeGreaterThan(before);
+    expect(conns[1].room.rev).toBe(conns[0].room.rev);
+
+    // Up to date: just the answer, no room.
+    conns[1].messages = [];
+    hub.handle(conns[1], { t: 'ping', rev: conns[0].room.rev });
+    expect(conns[1].messages).toEqual([{ t: 'pong', inRoom: true }]);
+
+    // Behind (or holding nothing at all): the room is sent again.
+    hub.handle(conns[1], { t: 'ping', rev: before });
+    expect(conns[1].room.options.victoryPoints).toBe(12);
+    expect(conns[1].room.you).toBe(1);
+    conns[1].messages = [];
+    hub.handle(conns[1], { t: 'ping' });
+    expect(conns[1].messages.map((m) => m.t)).toEqual(['pong', 'room']);
+
+    const stranger = new FakeConn();
+    hub.handle(stranger, { t: 'ping', rev: 3 });
+    expect(stranger.messages).toEqual([{ t: 'pong', inRoom: false }]);
+  });
+
+  it('sends a watcher the room again when they have fallen behind', () => {
+    const hub = new Hub();
+    const { conns, code } = seated(hub, 2);
+    const watcher = new FakeConn();
+    hub.handle(watcher, { t: 'watch', code });
+    watcher.messages = [];
+    hub.handle(watcher, { t: 'ping', rev: -1 });
+    expect(watcher.room.you).toBeNull();
+    expect(watcher.room.rev).toBe(conns[0].room.rev);
+  });
+
+  it('gives a player who was away when their turn began the full time once they are back', () => {
+    vi.useFakeTimers();
+    try {
+      const hub = new Hub({ randomInt: seededInt(7) });
+      const { conns, code } = seated(hub, 2);
+      hub.handle(conns[0], { t: 'options', options: { setupSeconds: 60 } });
+      hub.handle(conns[0], { t: 'start' });
+      const first = conns[0].room.game!.currentPlayer;
+      const other = 1 - first;
+      const seatConn = (seat: number) => conns.find((c) => c.room.you === seat)!;
+      // The first player places while the second has lost their connection.
+      const away = seatConn(other);
+      const awayId = away === conns[0] ? 'client-000' : 'client-001';
+      hub.disconnect(away);
+      const here = seatConn(first);
+      for (let i = 0; i < 2; i++) hub.handle(here, { t: 'action', action: here.room.legal[0] });
+      expect(here.room.game!.currentPlayer).toBe(other);
+      expect(here.room.timeLeftMs).toBeLessThanOrEqual(8_000);
+
+      vi.advanceTimersByTime(3_000);
+      const back = new FakeConn();
+      hub.handle(back, { t: 'join', code, name: 'Back', clientId: awayId });
+      expect(back.room.you).toBe(other);
+      expect(back.room.timeLeftMs).toBeGreaterThan(50_000);
+      expect(back.room.timeLeftMs).toBeLessThanOrEqual(57_000);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type IncomingMessage } from 'node:http';
 import path from 'node:path';
@@ -40,7 +41,18 @@ const MIME: Record<string, string> = {
 const stats = new Stats(process.env.DATA_DIR ?? null);
 // With a data directory, games are also saved there and picked up again after a restart.
 const store = process.env.DATA_DIR ? new FileRoomStore(process.env.DATA_DIR) : undefined;
-const hub = new Hub({ onEvent: (event) => stats.record(event), store, lobbyGraceMs: 20_000, hostGraceMs: 30_000 });
+// The built page names its script and style files by their contents, so its hash changes with
+// every release. Browsers left open across an update compare it and offer to reload.
+const indexFile = path.join(CLIENT_DIR, 'index.html');
+const build = existsSync(indexFile) ? createHash('sha256').update(readFileSync(indexFile)).digest('hex').slice(0, 12) : undefined;
+const hub = new Hub({
+  onEvent: (event) => stats.record(event),
+  store,
+  build,
+  lobbyGraceMs: 20_000,
+  hostGraceMs: 30_000,
+  takeoverWaitMs: 20_000,
+});
 if (hub.roomCount > 0) console.log(`Restored ${hub.roomCount} saved game(s)`);
 
 /** The file a path names, looking in the site's own folder first. Null when it names no file. */
@@ -173,7 +185,8 @@ wss.on('connection', (socket, req) => {
   socket.on('error', () => socket.terminate());
 });
 
-// Drop connections that stopped answering (a phone that went to sleep, say).
+// Drop connections that stopped answering (a phone that went to sleep or lost its signal, say),
+// so the table sees that player as away within 10 to 20 seconds.
 setInterval(() => {
   for (const socket of wss.clients) {
     if (!alive.get(socket)) {
@@ -183,7 +196,7 @@ setInterval(() => {
     alive.set(socket, false);
     socket.ping();
   }
-}, 20_000);
+}, 10_000);
 
 setInterval(() => {
   hub.sweep();
@@ -200,6 +213,10 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     process.exit(0);
   });
 }
+
+// One unexpected error must not end every game in progress: log it and keep serving.
+process.on('uncaughtException', (error) => console.error('Uncaught error', error));
+process.on('unhandledRejection', (reason) => console.error('Unhandled rejection', reason));
 
 server.listen(PORT, () => {
   console.log(`HexSettle listening on http://localhost:${PORT}`);
