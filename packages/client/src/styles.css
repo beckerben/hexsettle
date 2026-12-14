@@ -763,28 +763,16 @@ select:focus-visible,
   stroke: transparent;
 }
 
-/* Where you could build is drawn in your own color with a dark outline, so it reads against
-   the pale hex borders the roads run along. The outline stays solid while the color pulses. */
+/* Where you could build is a steady circle in your own color with a dark outline, so it reads
+   against the pale hex borders: small for a road, larger for a settlement, a ring for a city. */
 .spot-dot {
   fill: var(--me, #fff);
   stroke: #1d1b17;
   stroke-width: 2.5;
-  animation: pulse 1.1s ease-in-out infinite;
-}
-
-.spot-road-edge {
-  stroke: #1d1b17;
-  stroke-width: 13;
-  stroke-linecap: round;
-  opacity: 0.85;
 }
 
 .spot-road {
-  stroke: var(--me, #fff);
-  stroke-width: 8;
-  stroke-linecap: round;
-  stroke-dasharray: 1 13;
-  animation: pulse 1.1s ease-in-out infinite;
+  stroke-width: 2;
 }
 
 .spot-ring {
@@ -792,46 +780,22 @@ select:focus-visible,
   stroke: #1d1b17;
   stroke-width: 4;
   stroke-dasharray: 7 6;
-  animation: pulse 1.1s ease-in-out infinite;
 }
 
-.spot:hover .spot-dot,
-.spot:hover .spot-road,
-.spot:hover .spot-ring {
-  opacity: 1;
-  animation: none;
-}
-
-.spot:hover .spot-road {
-  stroke-dasharray: none;
-}
-
-.spot:hover .spot-road-edge,
 .spot:hover .spot-dot,
 .spot:hover .spot-ring {
   stroke: var(--accent);
   opacity: 1;
 }
 
-/* Spots that are merely available (no build button pressed) do not flash, but stay easy to see. */
-.board.quiet .spot-dot,
-.board.quiet .spot-road,
-.board.quiet .spot-ring {
-  animation: none;
-}
-
-.board.quiet .spot-road-edge {
-  stroke-width: 11;
-  opacity: 0.6;
-}
-
-.board.quiet .spot-road {
-  stroke-width: 6;
-}
-
+/* Spots that are merely available (no build button pressed) are a little smaller and fainter. */
 .board.quiet .spot-dot {
   r: 8px;
   opacity: 0.85;
+}
+
+.board.quiet .spot-road {
+  r: 5.5px;
 }
 
 .board.quiet .spot-ring {
@@ -845,9 +809,6 @@ select:focus-visible,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .spot-dot,
-  .spot-road,
-  .spot-ring,
   .hex-glow,
   .piece-in,
   .dice svg,
@@ -1718,6 +1679,20 @@ select:focus-visible,
   margin-top: 5px;
 }
 
+.player-decline {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.player-decline input {
+  margin: 0;
+}
+
 /* End-of-game summary */
 
 .modal-wide {
@@ -2146,14 +2121,13 @@ select:focus-visible,
   vertical-align: 2px;
 }
 
-/* Robber: where it may go is outlined and pulses; where it may not is dimmed. */
+/* Robber: where it may go is outlined; where it may not is dimmed. */
 
 .board:not(.quiet) .spot-hex {
   fill: rgba(255, 255, 255, 0.3);
   stroke-width: 4;
   stroke-dasharray: 9 6;
   stroke-opacity: 1;
-  animation: pulse 1.1s ease-in-out infinite;
 }
 
 .hex-blocked {

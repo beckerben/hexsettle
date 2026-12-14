@@ -902,3 +902,65 @@ describe('keeping devices in step', () => {
     }
   });
 });
+
+describe('auto-declining trades', () => {
+  afterEach(() => vi.useRealTimers());
+
+  it('turns down offers from a chosen player, and stops when switched off', () => {
+    const hub = new Hub({ randomInt: seededInt(9) });
+    const { conns } = seated(hub, 3);
+    hub.handle(conns[0], { t: 'options', options: { turnSeconds: 0, setupSeconds: 0, specialBuildPhase: false } });
+    hub.handle(conns[0], { t: 'start' });
+    const act = () => {
+      const actor = conns.find((c) => c.room.legal.length > 0)!;
+      hub.handle(actor, { t: 'action', action: actor.room.legal[0] });
+      return actor;
+    };
+    while (conns[0].room.game!.phase === 'setup') act();
+    let actor = act();
+    while (actor.room.game!.phase !== 'main') actor = act();
+    const from = actor.room.you!;
+    const [blocker, other] = conns.filter((c) => c !== actor);
+    const hand = actor.room.game!.players[from].resources!;
+    const give = RESOURCES.find((r) => hand[r] > 0)!;
+    const want = RESOURCES.find((r) => r !== give)!;
+    const offer = () => hub.handle(actor, { t: 'action', action: { type: 'offerTrade', player: from, give: { [give]: 1 }, want: { [want]: 1 } } });
+
+    hub.handle(blocker, { t: 'autoDecline', seat: blocker.room.you!, on: true });
+    expect(blocker.lastError).toMatch(/another player/);
+    hub.handle(blocker, { t: 'autoDecline', seat: from, on: true });
+    expect(blocker.room.autoDecline).toEqual([from]);
+    expect(other.room.autoDecline).toEqual([]);
+
+    offer();
+    expect(actor.lastError).toBeNull();
+    const responses = () => actor.room.game!.trade!.responses;
+    expect(responses()[blocker.room.you!]).toBe(false);
+    expect(responses()[other.room.you!]).toBeUndefined();
+
+    // Switched off, the next offer waits for an answer again.
+    hub.handle(blocker, { t: 'autoDecline', seat: from, on: false });
+    expect(blocker.room.autoDecline).toEqual([]);
+    offer();
+    expect(responses()[blocker.room.you!]).toBeUndefined();
+
+    // Switched on while an offer is waiting, it is answered at once.
+    hub.handle(blocker, { t: 'autoDecline', seat: from, on: true });
+    expect(responses()[blocker.room.you!]).toBe(false);
+  });
+
+  it('remembers the choice across a restart', () => {
+    let saved: SavedRoom | null = null;
+    const store: RoomStore = { load: () => (saved ? [saved] : []), save: (room) => void (saved = JSON.parse(JSON.stringify(room))), remove: () => void (saved = null), flush: () => {} };
+    const hub = new Hub({ randomInt: seededInt(9), store });
+    const { conns, code } = seated(hub, 2);
+    hub.handle(conns[0], { t: 'start' });
+    const you = conns[1].room.you!;
+    hub.handle(conns[1], { t: 'autoDecline', seat: 1 - you, on: true });
+
+    const again = new Hub({ randomInt: seededInt(9), store });
+    const back = new FakeConn();
+    again.handle(back, { t: 'join', code, name: 'P1', clientId: 'client-001' });
+    expect(back.room.autoDecline).toEqual([1 - you]);
+  });
+});

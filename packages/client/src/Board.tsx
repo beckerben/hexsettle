@@ -349,9 +349,9 @@ export function Board({ game, you, quiet = false, spots, movable = null, onMove,
             const edge = board.edges[edgeId];
             const [a, b] = inset(points[edge.vertices[0]], points[edge.vertices[1]], 0.22);
             return (
+              // A road spot is a small circle halfway along the edge; the whole edge takes the press.
               <g key={edgeId} className="spot" onClick={() => onRoad(edgeId)}>
-                <line className="spot-road-edge" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
-                <line className="spot-road" x1={a.x} y1={a.y} x2={b.x} y2={b.y} />
+                <circle className="spot-dot spot-road" cx={(a.x + b.x) / 2} cy={(a.y + b.y) / 2} r={7} />
                 <line className="spot-hit" x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={26} />
               </g>
             );

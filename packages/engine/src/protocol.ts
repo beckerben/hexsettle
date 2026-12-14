@@ -122,6 +122,8 @@ export interface RoomView {
   paused: boolean;
   /** A player has asked for a pause, which takes effect once any other player agrees. */
   pauseRequest: { id: number; seat: number } | null;
+  /** Seats whose trade offers are turned down for you without asking. Empty when watching. */
+  autoDecline: number[];
 }
 
 export type ClientMessage =
@@ -157,6 +159,8 @@ export type ClientMessage =
   | { t: 'start' }
   | { t: 'action'; action: Action }
   | { t: 'chat'; text: string }
+  /** Turn down every trade offer from the player in this seat without asking, or stop doing so. */
+  | { t: 'autoDecline'; seat: number; on: boolean }
   | { t: 'backToLobby' }
   | { t: 'leave' };
 

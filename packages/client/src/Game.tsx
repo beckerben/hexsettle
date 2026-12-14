@@ -411,6 +411,16 @@ function Players({ room, send }: { room: RoomView; send: Send }) {
               <span className={p.settlementsLeft === 0 ? 'out' : undefined}>{p.settlementsLeft} settlements</span>
               <span className={p.citiesLeft === 0 ? 'out' : undefined}>{p.citiesLeft} cities</span>
             </div>
+            {seated && playing && p.id !== room.you && (
+              <label className="player-decline" title="Their trade offers are turned down for you without asking. You can still make them a counter-offer.">
+                <input
+                  type="checkbox"
+                  checked={room.autoDecline.includes(p.id)}
+                  onChange={(e) => send({ t: 'autoDecline', seat: p.id, on: e.target.checked })}
+                />
+                Auto-decline their trades
+              </label>
+            )}
             {seated && playing && member && !member.bot && p.id !== room.you && (member.takeover || isHost) && (
               <div className="player-manage">
                 {member.takeover && (
@@ -726,7 +736,7 @@ export function Game({
           movable={canAct('takeBackSettlement') ? (game.setup?.lastVertex ?? null) : null}
           onMove={() => act({ type: 'takeBackSettlement', player: seat })}
         />
-        <TradePanel room={room} act={act} />
+        <TradePanel room={room} act={act} onAutoDecline={(seat, on) => send({ t: 'autoDecline', seat, on })} />
         <PauseRequest room={room} send={send} />
         {hint && (
           <button className="board-hint card" onClick={() => setHint(null)}>

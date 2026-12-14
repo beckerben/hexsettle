@@ -18,6 +18,7 @@ import {
   defaultConfig,
   legalActions,
   newBotMemo,
+  tradeAddressees,
   upgradeSavedState,
   viewFor,
   type Action,
@@ -62,6 +63,8 @@ interface Seat {
   strikes?: number;
   /** A one-time key that moves this seat to another browser. */
   transferKey?: string;
+  /** Players (by their client id) whose trade offers this player turns down without being asked. */
+  declines?: string[];
 }
 
 interface Room {
@@ -274,6 +277,7 @@ export class Hub {
           awaySince: Date.now(),
           ...(s.bot ? { bot: s.bot } : {}),
           ...(s.bot && s.standIn ? { standIn: true } : {}),
+          ...(Array.isArray(s.declines) && s.declines.length > 0 ? { declines: s.declines.filter((id) => typeof id === 'string') } : {}),
         })),
         watchers: new Set(),
         options: { ...DEFAULT_ROOM_OPTIONS, ...saved.options },
@@ -333,6 +337,7 @@ export class Hub {
         name: s.name,
         ...(s.bot ? { bot: { ...s.bot } } : {}),
         ...(s.bot && s.standIn ? { standIn: true } : {}),
+        ...(s.declines?.length ? { declines: s.declines.slice() } : {}),
       })),
       options: room.options,
       state: room.state,
@@ -714,6 +719,20 @@ export class Hub {
         break;
       }
 
+      case 'autoDecline': {
+        if (seat < 0) throw new UserError('You are watching this game');
+        const other = room.seats[msg.seat];
+        if (!Number.isInteger(msg.seat) || !other || msg.seat === seat) throw new UserError('Choose another player');
+        const mine = room.seats[seat];
+        const rest = (mine.declines ?? []).filter((id) => id !== other.clientId);
+        if (msg.on === true) rest.push(other.clientId);
+        if (rest.length > 0) mine.declines = rest;
+        else delete mine.declines;
+        // An offer of theirs already on the table is answered now.
+        if (room.state && !room.paused) this.autoDecline(room);
+        break;
+      }
+
       case 'backToLobby': {
         if (!isHost) throw new UserError('Only the host can do that');
         if (room.state && room.state.phase !== 'gameOver') throw new UserError('The game is still going');
@@ -740,6 +759,23 @@ export class Hub {
     const name = (s: number) => room.seats[s]?.name ?? `Player ${s + 1}`;
     for (const text of describe(before, after, action, name)) this.addLog(room, text, action.player);
     if (after.winner !== null && before.winner === null) this.reportEnd(room, 'finished');
+    if (action.type === 'offerTrade') this.autoDecline(room);
+  }
+
+  /** Say no to the open offer for everyone who has chosen to turn down its maker's offers. */
+  private autoDecline(room: Room): void {
+    const trade = room.state?.trade;
+    if (!trade) return;
+    const from = room.seats[trade.from]?.clientId;
+    if (from === undefined) return;
+    for (const id of tradeAddressees(room.state!)) {
+      if (trade.responses[id] !== undefined || !room.seats[id]?.declines?.includes(from)) continue;
+      try {
+        this.play(room, { type: 'respondTrade', player: id, accept: false });
+      } catch (error) {
+        if (!(error instanceof RuleError)) throw error;
+      }
+    }
   }
 
   /** Disconnect a person from their seat and tell them why. */
@@ -1302,6 +1338,10 @@ export class Hub {
         room.pauseRequest && state && state.phase !== 'gameOver' && !room.paused
           ? { id: room.pauseRequest.id, seat: room.seats.findIndex((s) => s.clientId === room.pauseRequest!.clientId) }
           : null,
+      autoDecline:
+        seat === null
+          ? []
+          : (room.seats[seat]?.declines ?? []).map((id) => room.seats.findIndex((s) => s.clientId === id)).filter((i) => i >= 0),
     };
   }
 

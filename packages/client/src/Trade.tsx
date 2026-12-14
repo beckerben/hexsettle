@@ -237,7 +237,16 @@ function CounterDialog({
 }
 
 /** The open offer, shown to everyone at the table while it stands. */
-export function TradePanel({ room, act }: { room: RoomView; act(action: Action): void }) {
+export function TradePanel({
+  room,
+  act,
+  onAutoDecline,
+}: {
+  room: RoomView;
+  act(action: Action): void;
+  /** Turn down every offer from this seat from now on, or stop doing so. */
+  onAutoDecline(seat: number, on: boolean): void;
+}) {
   const game = room.game!;
   const trade = game.trade;
   const [countering, setCountering] = useState(false);
@@ -259,6 +268,16 @@ export function TradePanel({ room, act }: { room: RoomView; act(action: Action):
     <span className="bag-item any" title="Anything: the other players say what they would trade">
       ? anything
     </span>
+  );
+  const auto = room.autoDecline.includes(trade.from);
+  const autoToggle = (
+    <button
+      className="btn btn-small"
+      title={auto ? undefined : `Every offer from ${name(trade.from)} is turned down for you without asking`}
+      onClick={() => onAutoDecline(trade.from, !auto)}
+    >
+      {auto ? 'Stop auto-declining' : `Always decline ${name(trade.from)}`}
+    </button>
   );
   const allDeclined = asked.every((seat) => trade.responses[seat] === false && !trade.counters[seat]);
 
@@ -339,6 +358,7 @@ export function TradePanel({ room, act }: { room: RoomView; act(action: Action):
           <button className="btn" onClick={() => act({ type: 'respondTrade', player: you!, accept: false })}>
             Decline
           </button>
+          {autoToggle}
           {!open && !canAccept && <span className="muted small">You do not have those cards</span>}
         </div>
       )}
@@ -349,11 +369,14 @@ export function TradePanel({ room, act }: { room: RoomView; act(action: Action):
               ? `You ${open ? 'made an offer' : 'countered'}. Waiting for ${name(trade.from)}.`
               : myAnswer
                 ? `You said yes. Waiting for ${name(trade.from)} to choose.`
-                : 'You said no.'}
+                : auto
+                  ? `You auto-decline ${name(trade.from)}'s offers.`
+                  : 'You said no.'}
           </span>
           <button className="btn btn-small" onClick={() => setCountering(true)}>
             {myCounter ? (open ? 'Change it' : 'Change counter') : open ? 'Make an offer' : 'Counter instead'}
           </button>
+          {auto && autoToggle}
         </div>
       )}
     </section>

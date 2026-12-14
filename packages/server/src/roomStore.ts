@@ -19,7 +19,7 @@ export interface SavedRoom {
   version: number;
   code: string;
   hostId: string;
-  seats: { clientId: string; name: string; bot?: BotMemo; standIn?: boolean }[];
+  seats: { clientId: string; name: string; bot?: BotMemo; standIn?: boolean; declines?: string[] }[];
   options: RoomOptions;
   state: GameState | null;
   log: LogEntry[];

@@ -32,7 +32,8 @@ HexSettle is its own game: original name, rules text, artwork and sounds.
   cards, and compete for longest road and largest army
 - Maps from 19 to 61 hexes, generated to suit the number of players
 - Trading between players: offers to everyone or to chosen players,
-  counter-offers, and "anything" offers that others answer with a price
+  counter-offers, "anything" offers that others answer with a price, and
+  auto-declining every offer from a player you choose
 - Bots at three levels, which can also fill in for a player who drops out
 - Lobby options: points to win, turn and placement time limits, balanced dice,
   friendly robber, a build phase between turns, piece counts, a player limit,
