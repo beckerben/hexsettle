@@ -1019,6 +1019,19 @@ select:focus-visible,
   font-weight: 700;
 }
 
+/* On your turn a card you hold is a button that starts a trade giving one of it. */
+.res-card-trade {
+  font: inherit;
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35);
+}
+
+.res-card-trade:hover,
+.res-card-trade:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
 .res-card.empty {
   opacity: 0.4;
 }

@@ -29,7 +29,7 @@ type RobberMove = Extract<Action, { type: 'moveRobber' }>;
 type Dialog =
   | null
   | { kind: 'bank' }
-  | { kind: 'offer' }
+  | { kind: 'offer'; giving?: Resource }
   | { kind: 'monopoly' }
   | { kind: 'plenty' }
   | { kind: 'victim'; options: RobberMove[] };
@@ -786,17 +786,38 @@ export function Game({
     />
   );
 
+  // On your own turn a card you hold starts a trade offer giving one of it.
+  const quickTrade =
+    me !== null && !room.paused && game.phase === 'main' && game.currentPlayer === seat && !game.trade && game.players.length > 1;
   const hand = me && (
           <div className="hand">
-            {RESOURCES.map((r) => (
-              <div key={r} className={me.resources![r] > 0 ? 'res-card' : 'res-card empty'} style={{ background: RESOURCE_COLORS[r] }}>
-                <ResourceIcon resource={r} size={26} />
-                <b key={me.resources![r]} className="bump">
-                  {me.resources![r]}
-                </b>
-                <span>{RESOURCE_LABELS[r]}</span>
-              </div>
-            ))}
+            {RESOURCES.map((r) => {
+              const count = me.resources![r];
+              const inner = (
+                <>
+                  <ResourceIcon resource={r} size={26} />
+                  <b key={count} className="bump">
+                    {count}
+                  </b>
+                  <span>{RESOURCE_LABELS[r]}</span>
+                </>
+              );
+              return quickTrade && count > 0 ? (
+                <button
+                  key={r}
+                  className="res-card res-card-trade"
+                  style={{ background: RESOURCE_COLORS[r] }}
+                  title={`Offer ${RESOURCE_LABELS[r].toLowerCase()} in a trade`}
+                  onClick={() => setDialog({ kind: 'offer', giving: r })}
+                >
+                  {inner}
+                </button>
+              ) : (
+                <div key={r} className={count > 0 ? 'res-card' : 'res-card empty'} style={{ background: RESOURCE_COLORS[r] }}>
+                  {inner}
+                </div>
+              );
+            })}
             <div className="dev-hand">
               {devCounts(me.devCards!).map(({ card, count }) => (
                 <button
@@ -879,7 +900,7 @@ export function Game({
       {mustDiscard && <DiscardDialog game={game} you={seat} act={act} />}
       {dialog?.kind === 'bank' && <BankDialog {...dialogProps} />}
       {dialog?.kind === 'offer' && me && (
-        <OfferDialog room={room} hand={me.resources!} you={seat} act={act} onClose={() => setDialog(null)} />
+        <OfferDialog room={room} hand={me.resources!} you={seat} act={act} giving={dialog.giving} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === 'plenty' && <PlentyDialog {...dialogProps} />}
       {dialog?.kind === 'monopoly' && (

@@ -87,12 +87,12 @@ function Picker({
 }
 
 /** Both halves of a trade, as two rows of counters. Used for a new offer and for a counter-offer. */
-function useTerms(start?: { give: ResourceBag; want: ResourceBag }, allowAny = false) {
+function useTerms(start?: { give: ResourceBag; want: ResourceBag; unfinished?: boolean }, allowAny = false) {
   const [give, setGive] = useState<ResourceBag>(() => (start ? { ...start.give } : emptyBag()));
   const [want, setWant] = useState<ResourceBag>(() => (start ? { ...start.want } : emptyBag()));
   // One side at most may be "anything"; it is sent as an empty side.
   const [any, setAny] = useState<'give' | 'want' | null>(() =>
-    allowAny && start ? (bagTotal(start.give) === 0 ? 'give' : bagTotal(start.want) === 0 ? 'want' : null) : null,
+    allowAny && start && !start.unfinished ? (bagTotal(start.give) === 0 ? 'give' : bagTotal(start.want) === 0 ? 'want' : null) : null,
   );
   const pickAny = (side: 'give' | 'want') => (on: boolean) => {
     setAny(on ? side : null);
@@ -135,18 +135,25 @@ export function OfferDialog({
   act,
   onClose,
   start,
+  giving,
 }: {
   room: RoomView;
   hand: ResourceBag;
   you: number;
   act(action: Action): void;
   onClose(): void;
+  /** A quick trade: the dialog opens with one of this resource already on the giving side. */
+  giving?: Resource;
   /** The open offer being changed: the dialog starts from it, and sending replaces it. */
   start?: { give: ResourceBag; want: ResourceBag; to: number[] };
 }) {
   // Cards spent since the offer was made cannot be offered again.
   const terms = useTerms(
-    start && { give: Object.fromEntries(RESOURCES.map((r) => [r, Math.min(start.give[r], hand[r])])) as ResourceBag, want: start.want },
+    start
+      ? { give: Object.fromEntries(RESOURCES.map((r) => [r, Math.min(start.give[r], hand[r])])) as ResourceBag, want: start.want }
+      : giving && hand[giving] > 0
+        ? { give: { ...emptyBag(), [giving]: 1 }, want: emptyBag(), unfinished: true }
+        : undefined,
     true,
   );
   const others = room.game!.players.filter((p) => p.id !== you).map((p) => p.id);
