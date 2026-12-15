@@ -30,7 +30,7 @@ describe('simulated games', () => {
     }
   }, 120_000);
 
-  it.each(['strip', 'clustered', 'ring'] as const)(
+  it.each(['strip', 'clustered', 'ring', 'islands', 'triangle', 'square'] as const)(
     'plays games on %s maps to a finish',
     (mapStyle) => {
       for (const [playerCount, seed] of [[2, 1], [4, 2], [6, 3], [10, 4]]) {

@@ -37,9 +37,10 @@ export interface Port {
 
 /**
  * How the map is shaped and dealt. "strip" is long and narrow, "clustered" deals each terrain in
- * patches, and "ring" is a band of land around a lake.
+ * patches, "ring" is a band of land around a lake, and "islands" is two islands with a channel
+ * between them that nothing crosses. "triangle" and "square" are shapes made by their rows alone.
  */
-export const MAP_STYLES = ['classic', 'strip', 'clustered', 'ring'] as const;
+export const MAP_STYLES = ['classic', 'strip', 'clustered', 'ring', 'islands', 'triangle', 'square'] as const;
 export type MapStyle = (typeof MAP_STYLES)[number];
 
 /** A ring is this many hexes thick; everything further from the outer coast is lake. */
@@ -106,13 +107,33 @@ export function layoutHexes(rows: number[]): { q: number; r: number }[] {
 }
 
 /**
- * The hexes of a map that are land. Every style but "ring" uses the whole layout; a ring drops
- * the hexes deep inside it, leaving a lake. A layout too small to have a middle is left whole.
+ * The hexes of a map that are land. Most styles use the whole layout. A ring drops the hexes deep
+ * inside it, leaving a lake, and islands drop one hex from the middle of every row, leaving a
+ * channel. A layout too small for either is left whole.
  */
 export function landHexes(rows: number[], style: MapStyle = 'classic'): { q: number; r: number }[] {
   const coords = layoutHexes(rows);
-  if (style !== 'ring') return coords;
   const key = (q: number, r: number) => `${q},${r}`;
+  if (style === 'islands') {
+    if (Math.min(...rows) < 3) return coords;
+    // How far right a hex sits, in hex widths. Rows are centered on the middle row.
+    const across = (c: { q: number; r: number }) => c.q + c.r / 2;
+    const middle = coords.filter((c) => c.r === 0).map(across);
+    const center = (middle[0] + middle[middle.length - 1]) / 2;
+    const water = new Set<string>();
+    let ties = 0;
+    for (let r = coords[0].r; r <= coords[coords.length - 1].r; r++) {
+      const row = coords.filter((c) => c.r === r);
+      const nearest = Math.min(...row.map((c) => Math.abs(across(c) - center)));
+      const closest = row.filter((c) => Math.abs(across(c) - center) < nearest + 0.01);
+      // A row with no hex dead center gives up the one to the left, then the right, by turns, so
+      // the channel winds down the middle and the islands come out the same size.
+      const gone = closest.length > 1 ? closest[ties++ % 2] : closest[0];
+      water.add(key(gone.q, gone.r));
+    }
+    return coords.filter((c) => !water.has(key(c.q, c.r)));
+  }
+  if (style !== 'ring') return coords;
   const left = new Set(coords.map((c) => key(c.q, c.r)));
   const kept: { q: number; r: number }[] = [];
   for (let layer = 0; layer < RING_THICKNESS; layer++) {
@@ -267,10 +288,15 @@ function assignTerrainAndNumbers(board: Board, placement: 'random' | 'balanced',
  * shore around it, which is not part of this.
  */
 export function coastline(board: Board): Edge[] {
+  return shores(board)[0] ?? [];
+}
+
+/** Every shore of the map as its own loop of edges in order, longest first. */
+function shores(board: Board): Edge[][] {
   const coastal = board.edges.filter((e) => e.hexes.length === 1);
   const isCoastal = new Set(coastal.map((e) => e.id));
   const seen = new Set<number>();
-  let longest: Edge[] = [];
+  const loops: Edge[][] = [];
   for (const start of coastal) {
     if (seen.has(start.id)) continue;
     const ordered: Edge[] = [];
@@ -284,24 +310,50 @@ export function coastline(board: Board): Edge[] {
       current = board.edges[nextId];
       vertex = current.vertices[0] === vertex ? current.vertices[1] : current.vertices[0];
     } while (current !== start && ordered.length < coastal.length);
-    if (ordered.length > longest.length) longest = ordered;
+    loops.push(ordered);
   }
-  return longest;
+  // Sorting is stable, so loops of the same length stay in map order.
+  return loops.sort((a, b) => b.length - a.length);
+}
+
+/**
+ * Whether a coastal edge looks out on the open sea, and not on a lake or channel: water where the
+ * layout had a hex that the map type took away.
+ */
+function facesOpenSea(board: Board, edge: Edge, inland: Set<string>): boolean {
+  const hex = board.hexes[edge.hexes[0]];
+  const center = hexCenter(hex);
+  const [a, b] = edge.vertices.map((v) => vertexPosition(board.vertices[v]));
+  // The hex that would be on the far side of the edge, back in hex coordinates.
+  const x = a.x + b.x - center.x;
+  const y = a.y + b.y - center.y;
+  const r = Math.round(y / 1.5);
+  const q = Math.round(x / Math.sqrt(3) - r / 2);
+  return !inland.has(`${q},${r}`);
 }
 
 function assignPorts(board: Board, rng: RngHolder): void {
-  const coast = coastline(board);
-  const count = Math.round(coast.length * PORT_DENSITY);
-  if (count === 0) return;
+  const land = new Set(board.hexes.map((h) => `${h.q},${h.r}`));
+  const inland = new Set(
+    layoutHexes(board.rows)
+      .map((c) => `${c.q},${c.r}`)
+      .filter((k) => !land.has(k)),
+  );
   const resources = shuffle(rng, [...RESOURCES]);
-  const types: PortType[] = [];
-  for (let i = 0; i < count; i++) types.push(i % 2 === 0 ? resources[(i / 2) % resources.length] : 'any');
-  shuffle(rng, types);
-  const offset = randInt(rng, coast.length);
-  for (let i = 0; i < count; i++) {
-    const edge = coast[(offset + Math.floor((i * coast.length) / count)) % coast.length];
-    board.ports.push({ edge: edge.id, type: types[i] });
-    for (const v of edge.vertices) board.vertices[v].port = types[i];
+  let dealt = 0;
+  for (const loop of shores(board)) {
+    const coast = loop.filter((edge) => facesOpenSea(board, edge, inland));
+    const count = Math.round(coast.length * PORT_DENSITY);
+    if (count === 0) continue;
+    const types: PortType[] = [];
+    for (let i = 0; i < count; i++, dealt++) types.push(dealt % 2 === 0 ? resources[(dealt / 2) % resources.length] : 'any');
+    shuffle(rng, types);
+    const offset = randInt(rng, coast.length);
+    for (let i = 0; i < count; i++) {
+      const edge = coast[(offset + Math.floor((i * coast.length) / count)) % coast.length];
+      board.ports.push({ edge: edge.id, type: types[i] });
+      for (const v of edge.vertices) board.vertices[v].port = types[i];
+    }
   }
 }
 

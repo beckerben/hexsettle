@@ -44,6 +44,9 @@ export const MAP_STYLE_NAMES: Record<MapStyle, string> = {
   strip: 'Long and narrow',
   clustered: 'Clustered',
   ring: 'Ring',
+  islands: 'Two islands',
+  triangle: 'Triangle',
+  square: 'Square',
 };
 
 /** What each map type does, in a few words. */
@@ -52,4 +55,7 @@ export const MAP_STYLE_HELP: Record<MapStyle, string> = {
   strip: 'a thin strip of land',
   clustered: 'each terrain in patches',
   ring: 'land around a lake',
+  islands: 'split by water, no crossing',
+  triangle: 'three sides, one hex at the top',
+  square: 'four sides, even rows',
 };

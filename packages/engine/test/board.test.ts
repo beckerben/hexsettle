@@ -96,7 +96,7 @@ describe('map types', () => {
         const seen = new Set([0]);
         const queue = [0];
         while (queue.length > 0) for (const n of board.hexes[queue.pop()!].neighbors) if (!seen.has(n)) queue.push(n), seen.add(n);
-        expect(seen.size).toBe(board.hexes.length);
+        if (style !== 'islands') expect(seen.size).toBe(board.hexes.length);
         expect(board.ports.length).toBeGreaterThan(0);
         expect(board.hexes.filter((h) => h.terrain === 'desert').length).toBeGreaterThan(0);
       }
@@ -124,6 +124,57 @@ describe('map types', () => {
       expect(outer.size).toBeLessThan(shores.length);
       expect(outer.size).toBeGreaterThan(shores.length / 2);
       for (const port of board.ports) expect(outer.has(port.edge)).toBe(true);
+    }
+  });
+
+  it('cuts two islands of about the same size, with ports on both and none in the channel', () => {
+    for (const preset of presets) {
+      const rows = mapRowsFor(preset, 'islands');
+      const board = generateBoard(rows, 'balanced', { rng: 3 }, 'islands');
+      expect(board.hexes).toHaveLength(layoutHexes(rows).length - rows.length);
+      const island = (from: number) => {
+        const seen = new Set([from]);
+        const queue = [from];
+        while (queue.length > 0) for (const n of board.hexes[queue.pop()!].neighbors) if (!seen.has(n)) queue.push(n), seen.add(n);
+        return seen;
+      };
+      const west = island(0);
+      const east = island(board.hexes.find((h) => !west.has(h.id))!.id);
+      expect(west.size + east.size).toBe(board.hexes.length);
+      expect(Math.abs(west.size - east.size)).toBeLessThanOrEqual(1);
+      // No corner is shared either, so no road or settlement joins the two.
+      const corners = (hexes: Set<number>) => new Set([...hexes].flatMap((h) => board.hexes[h].vertices));
+      const eastCorners = corners(east);
+      expect([...corners(west)].some((v) => eastCorners.has(v))).toBe(false);
+      const portHexes = board.ports.map((p) => board.edges[p.edge].hexes[0]);
+      expect(portHexes.some((h) => west.has(h))).toBe(true);
+      expect(portHexes.some((h) => east.has(h))).toBe(true);
+      // A port in the channel would sit in the row of the hex it is on, between its neighbors there.
+      const water = layoutHexes(rows).filter((c) => !board.hexes.some((h) => h.q === c.q && h.r === c.r));
+      for (const port of board.ports) {
+        const edge = board.edges[port.edge];
+        const [a, b] = edge.vertices.map((v) => board.vertices[v]);
+        const hex = board.hexes[edge.hexes[0]];
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        for (const gap of water) {
+          // Lattice position of a hex center: x = 3q, y = 3r in the vertex grid's units.
+          const far = { x: 2 * mid.x - 3 * hex.q, y: 2 * mid.y - 3 * hex.r };
+          expect(Math.abs(far.x - 3 * gap.q) + Math.abs(far.y - 3 * gap.r)).toBeGreaterThan(0.5);
+        }
+      }
+    }
+  });
+
+  it('builds a triangle and a square', () => {
+    expect(mapRowsFor('small', 'triangle')).toEqual([1, 2, 3, 4, 5, 6]);
+    for (const preset of presets) {
+      const rows = mapRowsFor(preset, 'square');
+      expect(new Set(rows).size).toBe(1);
+      // About as wide as tall: a row of hexes is 1.73 across and rows are 1.5 apart.
+      const wide = (rows[0] + 0.5) * Math.sqrt(3);
+      const tall = rows.length * 1.5 + 0.5;
+      expect(wide / tall).toBeGreaterThan(0.8);
+      expect(wide / tall).toBeLessThan(1.25);
     }
   });
 
