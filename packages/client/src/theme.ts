@@ -1,4 +1,4 @@
-import type { Resource, Terrain } from '@hexsettle/engine';
+import type { MapStyle, Resource, Terrain } from '@hexsettle/engine';
 
 /** One color per seat. `ink` is the text color that reads on top of `fill`. */
 export const PLAYER_COLORS: { name: string; fill: string; ink: string }[] = [
@@ -37,4 +37,19 @@ export const RESOURCE_LABELS: Record<Resource, string> = {
   sheep: 'Sheep',
   wheat: 'Wheat',
   ore: 'Ore',
+};
+
+export const MAP_STYLE_NAMES: Record<MapStyle, string> = {
+  classic: 'Classic',
+  strip: 'Long and narrow',
+  clustered: 'Clustered',
+  ring: 'Ring',
+};
+
+/** What each map type does, in a few words. */
+export const MAP_STYLE_HELP: Record<MapStyle, string> = {
+  classic: 'a rounded island, terrain mixed',
+  strip: 'a thin strip of land',
+  clustered: 'each terrain in patches',
+  ring: 'land around a lake',
 };

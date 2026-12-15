@@ -1,4 +1,5 @@
 import type { BotLevel } from './bot';
+import type { MapStyle } from './board';
 import { MAX_PLAYERS, type MapPreset } from './config';
 import type { Action } from './rules';
 import type { GameView } from './view';
@@ -7,6 +8,8 @@ import type { GameView } from './view';
 export interface RoomOptions {
   /** "auto" picks a map to suit the number of players. */
   map: 'auto' | MapPreset;
+  /** The shape of the map and how its terrain is dealt. */
+  mapStyle: MapStyle;
   victoryPoints: number;
   numberPlacement: 'random' | 'balanced';
   friendlyRobber: boolean;
@@ -43,6 +46,7 @@ export const SETUP_SECONDS_CHOICES = [0, 30, 60, 90, 120, 180, 300];
 
 export const DEFAULT_ROOM_OPTIONS: RoomOptions = {
   map: 'auto',
+  mapStyle: 'classic',
   victoryPoints: 10,
   numberPlacement: 'balanced',
   friendlyRobber: false,

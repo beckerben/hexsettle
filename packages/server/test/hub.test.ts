@@ -903,6 +903,23 @@ describe('keeping devices in step', () => {
   });
 });
 
+describe('map types', () => {
+  it('starts a game on the map type the host chose', () => {
+    const hub = new Hub({ randomInt: seededInt(4) });
+    const { conns } = seated(hub, 3);
+    hub.handle(conns[0], { t: 'options', options: { mapStyle: 'castle' as never } });
+    expect(conns[0].room.options.mapStyle).toBe('classic');
+    hub.handle(conns[0], { t: 'options', options: { mapStyle: 'ring', map: 'medium' } });
+    expect(conns[1].room.options.mapStyle).toBe('ring');
+    hub.handle(conns[0], { t: 'start' });
+    const game = conns[1].room.game!;
+    expect(game.config.mapStyle).toBe('ring');
+    // The medium ring: 37 hexes with the middle seven taken out.
+    expect(game.board.hexes).toHaveLength(30);
+    expect(game.board.rows).toEqual([4, 5, 6, 7, 6, 5, 4]);
+  });
+});
+
 describe('auto-declining trades', () => {
   afterEach(() => vi.useRealTimers());
 

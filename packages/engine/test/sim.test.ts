@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAP_PRESETS, defaultConfig, simulateGame, totalPoints } from '../src/index';
+import { MAP_PRESETS, defaultConfig, mapRowsFor, recommendedMap, simulateGame, totalPoints } from '../src/index';
 
 const GAMES_PER_SIZE = 6;
 
@@ -29,6 +29,19 @@ describe('simulated games', () => {
       expect(finished).toBe(true);
     }
   }, 120_000);
+
+  it.each(['strip', 'clustered', 'ring'] as const)(
+    'plays games on %s maps to a finish',
+    (mapStyle) => {
+      for (const [playerCount, seed] of [[2, 1], [4, 2], [6, 3], [10, 4]]) {
+        const config = defaultConfig(playerCount, { seed, mapStyle, mapRows: mapRowsFor(recommendedMap(playerCount), mapStyle) });
+        const { state, finished } = simulateGame(config, { verify: true });
+        expect(finished, `${playerCount} players`).toBe(true);
+        expect(totalPoints(state, state.winner!)).toBeGreaterThanOrEqual(config.victoryPoints);
+      }
+    },
+    120_000,
+  );
 
   it('replays identically from the same seeds', () => {
     const a = simulateGame(defaultConfig(5, { seed: 9 }));

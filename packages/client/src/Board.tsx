@@ -182,10 +182,32 @@ function useZoomPan(base: Box, boardKey: string) {
   };
 }
 
+/** True while the screen is taller than it is wide. */
+function usePortrait(): boolean {
+  const query = '(orientation: portrait)';
+  const [portrait, setPortrait] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const update = () => setPortrait(media.matches);
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+  return portrait;
+}
+
+/** A map this many times wider than tall is stood on end on an upright screen. */
+const TURN_RATIO = 1.6;
+
 export function Board({ game, you, quiet = false, spots, movable = null, onMove, onRoad, onSettlement, onCity, onRobber, onRobberBlocked }: Props) {
   const { board } = game;
-  const centers = board.hexes.map((h) => hexCenter(h, SIZE));
-  const points = board.vertices.map((v) => vertexPosition(v, SIZE));
+  const portrait = usePortrait();
+  const flat = board.vertices.map((v) => vertexPosition(v, SIZE));
+  const span = (values: number[]) => Math.max(...values) - Math.min(...values);
+  // A long, narrow map on an upright phone would be tiny, so it is drawn running top to bottom.
+  const turned = portrait && span(flat.map((p) => p.x)) > TURN_RATIO * span(flat.map((p) => p.y));
+  const place = (p: Point): Point => (turned ? { x: p.y, y: p.x } : p);
+  const centers = board.hexes.map((h) => place(hexCenter(h, SIZE)));
+  const points = flat.map(place);
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const base: Box = {
@@ -194,7 +216,7 @@ export function Board({ game, you, quiet = false, spots, movable = null, onMove,
     w: Math.max(...xs) - Math.min(...xs) + 2 * PAD,
     h: Math.max(...ys) - Math.min(...ys) + 2 * PAD,
   };
-  const boardKey = `${board.rows.join(',')}:${board.hexes.map((h) => `${h.terrain[0]}${h.number ?? 0}`).join('')}`;
+  const boardKey = `${turned ? 'turned:' : ''}${board.rows.join(',')}:${board.hexes.map((h) => `${h.terrain[0]}${h.number ?? 0}`).join('')}`;
   const zoom = useZoomPan(base, boardKey);
 
   const ports = board.ports.map((port) => {

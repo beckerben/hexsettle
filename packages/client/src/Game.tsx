@@ -16,7 +16,7 @@ import {
 } from '@hexsettle/engine';
 import { Board, type Spots } from './Board';
 import { ResourceIcon } from './icons';
-import { PLAYER_COLORS, RESOURCE_COLORS, RESOURCE_LABELS } from './theme';
+import { MAP_STYLE_NAMES, PLAYER_COLORS, RESOURCE_COLORS, RESOURCE_LABELS } from './theme';
 import { actingSeat, sfx, useGameSounds, useMute } from './sound';
 import { OfferDialog, TradePanel } from './Trade';
 import { Chat, useUnreadChat } from './Chat';
@@ -533,7 +533,7 @@ function GameDetails({ room }: { room: RoomView }) {
   const rows: [string, string][] = [
     ['Game code', room.code],
     ['Points to win', String(config.victoryPoints)],
-    ['Map', `${board.hexes.length} hexes`],
+    ['Map', `${board.hexes.length} hexes, ${MAP_STYLE_NAMES[config.mapStyle ?? 'classic'].toLowerCase()}`],
     ['Dice', config.dice === 'balanced' ? 'Balanced' : 'Random'],
     ['Number tokens', config.numberPlacement === 'balanced' ? '6s and 8s kept apart' : 'Fully random'],
     ['Time limit per step', room.options.turnSeconds === 0 ? 'None' : `${room.options.turnSeconds} seconds`],

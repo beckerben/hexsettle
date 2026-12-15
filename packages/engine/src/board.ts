@@ -35,6 +35,16 @@ export interface Port {
   type: PortType;
 }
 
+/**
+ * How the map is shaped and dealt. "strip" is long and narrow, "clustered" deals each terrain in
+ * patches, and "ring" is a band of land around a lake.
+ */
+export const MAP_STYLES = ['classic', 'strip', 'clustered', 'ring'] as const;
+export type MapStyle = (typeof MAP_STYLES)[number];
+
+/** A ring is this many hexes thick; everything further from the outer coast is lake. */
+const RING_THICKNESS = 2;
+
 export interface Board {
   rows: number[];
   hexes: Hex[];
@@ -95,8 +105,28 @@ export function layoutHexes(rows: number[]): { q: number; r: number }[] {
   return out;
 }
 
-function buildTopology(rows: number[]): Board {
+/**
+ * The hexes of a map that are land. Every style but "ring" uses the whole layout; a ring drops
+ * the hexes deep inside it, leaving a lake. A layout too small to have a middle is left whole.
+ */
+export function landHexes(rows: number[], style: MapStyle = 'classic'): { q: number; r: number }[] {
   const coords = layoutHexes(rows);
+  if (style !== 'ring') return coords;
+  const key = (q: number, r: number) => `${q},${r}`;
+  const left = new Set(coords.map((c) => key(c.q, c.r)));
+  const kept: { q: number; r: number }[] = [];
+  for (let layer = 0; layer < RING_THICKNESS; layer++) {
+    const edge = coords.filter((c) => left.has(key(c.q, c.r)) && HEX_DIRECTIONS.some(([dq, dr]) => !left.has(key(c.q + dq, c.r + dr))));
+    for (const c of edge) left.delete(key(c.q, c.r));
+    kept.push(...edge);
+  }
+  if (left.size === 0) return coords;
+  // Back in layout order, so hex ids still run left to right, top to bottom.
+  const land = new Set(kept.map((c) => key(c.q, c.r)));
+  return coords.filter((c) => land.has(key(c.q, c.r)));
+}
+
+function buildTopology(rows: number[], coords: { q: number; r: number }[]): Board {
   const hexes: Hex[] = [];
   const vertices: Vertex[] = [];
   const edges: Edge[] = [];
@@ -164,8 +194,44 @@ function terrainPool(hexCount: number): Terrain[] {
   return pool;
 }
 
-function assignTerrainAndNumbers(board: Board, placement: 'random' | 'balanced', rng: RngHolder): void {
-  const terrains = shuffle(rng, terrainPool(board.hexes.length));
+/** The most hexes of one terrain that are dealt as a single patch on a clustered map. */
+const PATCH_SIZE = 5;
+
+/**
+ * Deal the terrains in patches: each patch starts on a free hex and grows into free neighbours,
+ * so forests sit by forests and hills by hills. Deserts are dealt singly.
+ */
+function clusteredTerrains(board: Board, rng: RngHolder): Terrain[] {
+  const counts = new Map<Terrain, number>();
+  for (const terrain of terrainPool(board.hexes.length)) counts.set(terrain, (counts.get(terrain) ?? 0) + 1);
+  const patches: { terrain: Terrain; size: number }[] = [];
+  for (const [terrain, count] of counts) {
+    const parts = terrain === 'desert' ? count : Math.ceil(count / PATCH_SIZE);
+    for (let i = 0; i < parts; i++) patches.push({ terrain, size: Math.floor(count / parts) + (i < count % parts ? 1 : 0) });
+  }
+  // Big patches first, while there is still room for them to stay in one piece.
+  shuffle(rng, patches).sort((a, b) => b.size - a.size);
+  const out: (Terrain | null)[] = board.hexes.map(() => null);
+  const free = () => board.hexes.filter((h) => out[h.id] === null);
+  const pick = <T,>(list: T[]): T => list[randInt(rng, list.length)];
+  for (const { terrain, size } of patches) {
+    // Start away from the same terrain when possible, so two patches do not merge into one.
+    const open = free();
+    const apart = open.filter((h) => !h.neighbors.some((n) => out[n] === terrain));
+    const patch = [pick(apart.length > 0 ? apart : open)];
+    out[patch[0].id] = terrain;
+    while (patch.length < size) {
+      const around = [...new Set(patch.flatMap((h) => h.neighbors))].filter((n) => out[n] === null);
+      const next = around.length > 0 ? board.hexes[pick(around)] : pick(free());
+      out[next.id] = terrain;
+      patch.push(next);
+    }
+  }
+  return out as Terrain[];
+}
+
+function assignTerrainAndNumbers(board: Board, placement: 'random' | 'balanced', rng: RngHolder, style: MapStyle): void {
+  const terrains = style === 'clustered' ? clusteredTerrains(board, rng) : shuffle(rng, terrainPool(board.hexes.length));
   board.hexes.forEach((hex, i) => (hex.terrain = terrains[i]));
   const land = board.hexes.filter((h) => h.terrain !== 'desert');
   const numbers = land.map((_, i) => NUMBER_ORDER[i % NUMBER_ORDER.length]);
@@ -196,23 +262,31 @@ function assignTerrainAndNumbers(board: Board, placement: 'random' | 'balanced',
   // No separated arrangement found (tiny or odd maps): keep the random deal.
 }
 
-/** Coastal edges in order around the outside of the map. */
+/**
+ * Coastal edges in order around the outside of the map. A map with a lake has a second, shorter
+ * shore around it, which is not part of this.
+ */
 export function coastline(board: Board): Edge[] {
   const coastal = board.edges.filter((e) => e.hexes.length === 1);
-  if (coastal.length === 0) return [];
   const isCoastal = new Set(coastal.map((e) => e.id));
-  const ordered: Edge[] = [];
-  const start = coastal[0];
-  let current = start;
-  let vertex = current.vertices[1];
-  do {
-    ordered.push(current);
-    const nextId = board.vertices[vertex].edges.find((e) => isCoastal.has(e) && e !== current.id);
-    if (nextId === undefined) break;
-    current = board.edges[nextId];
-    vertex = current.vertices[0] === vertex ? current.vertices[1] : current.vertices[0];
-  } while (current !== start && ordered.length < coastal.length);
-  return ordered;
+  const seen = new Set<number>();
+  let longest: Edge[] = [];
+  for (const start of coastal) {
+    if (seen.has(start.id)) continue;
+    const ordered: Edge[] = [];
+    let current = start;
+    let vertex = current.vertices[1];
+    do {
+      ordered.push(current);
+      seen.add(current.id);
+      const nextId = board.vertices[vertex].edges.find((e) => isCoastal.has(e) && e !== current.id);
+      if (nextId === undefined) break;
+      current = board.edges[nextId];
+      vertex = current.vertices[0] === vertex ? current.vertices[1] : current.vertices[0];
+    } while (current !== start && ordered.length < coastal.length);
+    if (ordered.length > longest.length) longest = ordered;
+  }
+  return longest;
 }
 
 function assignPorts(board: Board, rng: RngHolder): void {
@@ -231,9 +305,9 @@ function assignPorts(board: Board, rng: RngHolder): void {
   }
 }
 
-export function generateBoard(rows: number[], placement: 'random' | 'balanced', rng: RngHolder): Board {
-  const board = buildTopology(rows);
-  assignTerrainAndNumbers(board, placement, rng);
+export function generateBoard(rows: number[], placement: 'random' | 'balanced', rng: RngHolder, style: MapStyle = 'classic'): Board {
+  const board = buildTopology(rows, landHexes(rows, style));
+  assignTerrainAndNumbers(board, placement, rng, style);
   assignPorts(board, rng);
   return board;
 }

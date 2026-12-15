@@ -3,6 +3,7 @@ import {
   BOT_LEVELS,
   DEFAULT_ROOM_OPTIONS,
   MAP_PRESETS,
+  MAP_STYLES,
   MAX_CHAT_LENGTH,
   MAX_NAME_LENGTH,
   MAX_PLAYERS,
@@ -17,7 +18,9 @@ import {
   createGame,
   defaultConfig,
   legalActions,
+  mapRowsFor,
   newBotMemo,
+  recommendedMap,
   tradeAddressees,
   upgradeSavedState,
   viewFor,
@@ -195,6 +198,7 @@ function mergeOptions(current: RoomOptions, patch: Partial<RoomOptions>): RoomOp
   if (typeof patch !== 'object' || patch === null) return next;
   const int = (n: unknown, min: number, max: number) => Number.isInteger(n) && (n as number) >= min && (n as number) <= max;
   if (patch.map !== undefined && (patch.map === 'auto' || Object.hasOwn(MAP_PRESETS, patch.map))) next.map = patch.map;
+  if (MAP_STYLES.includes(patch.mapStyle!)) next.mapStyle = patch.mapStyle!;
   if (int(patch.victoryPoints, 5, 20)) next.victoryPoints = patch.victoryPoints!;
   if (patch.numberPlacement === 'random' || patch.numberPlacement === 'balanced') next.numberPlacement = patch.numberPlacement;
   if (typeof patch.friendlyRobber === 'boolean') next.friendlyRobber = patch.friendlyRobber;
@@ -1177,7 +1181,8 @@ export class Hub {
     try {
       config = defaultConfig(n, {
         seed: 1 + this.rand(2 ** 31 - 2),
-        mapRows: o.map === 'auto' ? base.mapRows : [...MAP_PRESETS[o.map]],
+        mapRows: mapRowsFor(o.map === 'auto' ? recommendedMap(n) : o.map, o.mapStyle),
+        mapStyle: o.mapStyle,
         victoryPoints: o.victoryPoints,
         numberPlacement: o.numberPlacement,
         friendlyRobber: o.friendlyRobber,

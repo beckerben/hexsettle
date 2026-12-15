@@ -1,10 +1,12 @@
 import type { DevCard } from './types';
-import { validateRows } from './board';
+import { MAP_STYLES, landHexes, validateRows, type MapStyle } from './board';
 
 export interface GameConfig {
   playerCount: number;
   /** Hexes per row, top to bottom. Neighbouring rows differ by at most one. */
   mapRows: number[];
+  /** How the map is shaped and dealt. Absent in games saved before there was a choice: classic. */
+  mapStyle?: MapStyle;
   victoryPoints: number;
   /** "balanced" keeps 6s and 8s from sitting next to each other. */
   numberPlacement: 'random' | 'balanced';
@@ -38,6 +40,34 @@ export const MAP_PRESETS = {
   giant: [5, 6, 7, 8, 9, 8, 7, 6, 5], // 61 hexes
 } as const;
 export type MapPreset = keyof typeof MAP_PRESETS;
+
+/** Long, narrow layouts with the same number of hexes as each size above. */
+const STRIP_ROWS: Record<MapPreset, readonly number[]> = {
+  small: [6, 7, 6],
+  medium: [7, 8, 8, 7],
+  large: [9, 10, 9, 9],
+  huge: [10, 11, 12, 11],
+  giant: [12, 12, 13, 12, 12],
+};
+
+/** Layouts a ring is cut from. The lake takes the middle, so each is larger than its size above. */
+const RING_ROWS: Record<MapPreset, readonly number[]> = {
+  small: [4, 5, 6, 5, 4], // 22 hexes of land
+  medium: [4, 5, 6, 7, 6, 5, 4], // 30
+  large: [4, 5, 6, 7, 8, 7, 6, 5, 4], // 38
+  huge: [5, 6, 7, 8, 9, 8, 7, 6, 5], // 42
+  giant: [6, 7, 8, 9, 10, 11, 10, 9, 8, 7, 6], // 54
+};
+
+/** The row lengths to build a map of this size and style from. */
+export function mapRowsFor(preset: MapPreset, style: MapStyle = 'classic'): number[] {
+  return [...(style === 'strip' ? STRIP_ROWS : style === 'ring' ? RING_ROWS : MAP_PRESETS)[preset]];
+}
+
+/** How many hexes of land a map of this size and style has. */
+export function mapHexCount(preset: MapPreset, style: MapStyle = 'classic'): number {
+  return landHexes(mapRowsFor(preset, style), style).length;
+}
 
 export function recommendedMap(playerCount: number): MapPreset {
   if (playerCount <= 4) return 'small';
@@ -91,7 +121,8 @@ export function validateConfig(config: GameConfig): void {
   int(config.pieces.settlements, 2, 20, 'Settlements');
   int(config.pieces.cities, 0, 20, 'Cities');
   for (const n of Object.values(config.devDeck)) int(n, 0, 99, 'Development card count');
-  const hexCount = config.mapRows.reduce((a, b) => a + b, 0);
+  if (config.mapStyle !== undefined && !MAP_STYLES.includes(config.mapStyle)) throw new Error('Unknown map style');
+  const hexCount = landHexes(config.mapRows, config.mapStyle).length;
   // Rough guard so every player can place two starting settlements.
   if (hexCount < config.playerCount * 3) throw new Error('Map is too small for this many players');
 }

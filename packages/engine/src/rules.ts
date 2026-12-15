@@ -165,7 +165,7 @@ const FRIENDLY_ROBBER_POINTS = 3;
 export function createGame(config: GameConfig): GameState {
   validateConfig(config);
   const rng = { rng: config.seed | 0 };
-  const board = generateBoard(config.mapRows, config.numberPlacement, rng);
+  const board = generateBoard(config.mapRows, config.numberPlacement, rng, config.mapStyle);
   const devDeck: DevCard[] = [];
   for (const card of DEV_CARDS) for (let i = 0; i < config.devDeck[card]; i++) devDeck.push(card);
   shuffle(rng, devDeck);

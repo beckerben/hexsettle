@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { MAP_PRESETS, MAX_NAME_LENGTH, MAX_PLAYERS, type OpenGame } from '@hexsettle/engine';
+import { mapHexCount, MAX_NAME_LENGTH, MAX_PLAYERS, type OpenGame } from '@hexsettle/engine';
+import { MAP_STYLE_NAMES } from './theme';
 import { useInstall } from './install';
 import { clientId, hashTarget, saveName, savedName, type Connection } from './net';
 
@@ -14,7 +15,8 @@ const LIST_REFRESH_MS = 4000;
 function describeGame(game: OpenGame): string {
   const o = game.options;
   const parts = [`${o.victoryPoints} points`];
-  if (o.map !== 'auto') parts.push(`${MAP_PRESETS[o.map].reduce((a, b) => a + b, 0)} hexes`);
+  if (o.map !== 'auto') parts.push(`${mapHexCount(o.map, o.mapStyle)} hexes`);
+  if (o.mapStyle !== 'classic') parts.push(`${MAP_STYLE_NAMES[o.mapStyle].toLowerCase()} map`);
   parts.push(o.turnSeconds === 0 ? 'no time limit' : `${o.turnSeconds}s turns`);
   if (o.dice === 'balanced') parts.push('balanced dice');
   return parts.join(' · ');

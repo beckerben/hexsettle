@@ -1,6 +1,9 @@
 import {
   BOT_LEVELS,
   MAP_PRESETS,
+  MAP_STYLES,
+  mapHexCount,
+  type MapStyle,
   MAX_PLAYERS,
   MIN_PLAYERS,
   PIECE_LIMITS,
@@ -16,7 +19,7 @@ import {
 } from '@hexsettle/engine';
 import { Chat, useUnreadChat } from './Chat';
 import { sfx } from './sound';
-import { PLAYER_COLORS } from './theme';
+import { MAP_STYLE_HELP, MAP_STYLE_NAMES, PLAYER_COLORS } from './theme';
 
 const MAP_NAMES: Record<MapPreset, string> = {
   small: 'Small',
@@ -25,7 +28,7 @@ const MAP_NAMES: Record<MapPreset, string> = {
   huge: 'Huge',
   giant: 'Giant',
 };
-const hexCount = (preset: MapPreset) => MAP_PRESETS[preset].reduce((a, b) => a + b, 0);
+
 
 export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMessage) => void }) {
   const isHost = room.you === room.host;
@@ -113,11 +116,21 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
               <span>Map size</span>
               <select value={o.map} onChange={(e) => set({ map: e.target.value as RoomOptions['map'] })}>
                 <option value="auto">
-                  Auto ({MAP_NAMES[auto]}, {hexCount(auto)} hexes)
+                  Auto ({MAP_NAMES[auto]}, {mapHexCount(auto, o.mapStyle)} hexes)
                 </option>
                 {(Object.keys(MAP_PRESETS) as MapPreset[]).map((preset) => (
                   <option key={preset} value={preset}>
-                    {MAP_NAMES[preset]} ({hexCount(preset)} hexes)
+                    {MAP_NAMES[preset]} ({mapHexCount(preset, o.mapStyle)} hexes)
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="field">
+              <span>Map type</span>
+              <select value={o.mapStyle} onChange={(e) => set({ mapStyle: e.target.value as MapStyle })}>
+                {MAP_STYLES.map((style) => (
+                  <option key={style} value={style}>
+                    {MAP_STYLE_NAMES[style]}: {MAP_STYLE_HELP[style]}
                   </option>
                 ))}
               </select>

@@ -30,7 +30,8 @@ HexSettle is its own game: original name, rules text, artwork and sounds.
 - The hex board game you expect: roll the dice and collect resources, build
   roads, settlements and cities, move the robber on a 7, buy development
   cards, and compete for longest road and largest army
-- Maps from 19 to 61 hexes, generated to suit the number of players
+- Maps from 19 to 61 hexes, generated to suit the number of players, in four
+  types: classic, long and narrow, clustered terrain, and a ring around a lake
 - Trading between players: offers to everyone or to chosen players,
   counter-offers, "anything" offers that others answer with a price, and
   auto-declining every offer from a player you choose
@@ -166,6 +167,9 @@ addresses: visitors are counted by a salted hash that is discarded each day.
 
 - **Maps** are generated from a list of row lengths, so any size works. Presets:
   `small` (19 hexes), `medium` (30), `large` (37), `huge` (44), `giant` (61).
+  `mapStyle` picks the type: `classic`, `strip` (long and narrow), `clustered`
+  (each terrain dealt in patches) or `ring` (land around a lake).
+  `mapRowsFor(preset, style)` gives the row lengths for a size and type.
 - **Options** live in `GameConfig`: victory point target, number placement,
   discard limit, friendly robber, the between-turns build phase, bank and deck
   sizes, piece counts.
