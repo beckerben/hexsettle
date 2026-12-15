@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   BOT_LEVELS,
   MAP_PRESETS,
@@ -10,6 +11,9 @@ import {
   SETUP_SECONDS_CHOICES,
   TURN_SECONDS_CHOICES,
   defaultConfig,
+  generateBoard,
+  mapRowsFor,
+  vertexPosition,
   recommendedMap,
   type BotLevel,
   type ClientMessage,
@@ -19,7 +23,7 @@ import {
 } from '@hexsettle/engine';
 import { Chat, useUnreadChat } from './Chat';
 import { sfx } from './sound';
-import { MAP_STYLE_HELP, MAP_STYLE_NAMES, PLAYER_COLORS } from './theme';
+import { MAP_STYLE_HELP, MAP_STYLE_NAMES, PLAYER_COLORS, TERRAIN_COLORS } from './theme';
 
 const MAP_NAMES: Record<MapPreset, string> = {
   small: 'Small',
@@ -29,6 +33,27 @@ const MAP_NAMES: Record<MapPreset, string> = {
   giant: 'Giant',
 };
 
+
+/** A small picture of a map type at the chosen size. The terrain is an example, not the map the game will deal. */
+function MapThumb({ preset, style }: { preset: MapPreset; style: MapStyle }) {
+  const { hexes, box } = useMemo(() => {
+    const board = generateBoard(mapRowsFor(preset, style), 'balanced', { rng: 7 }, style);
+    const points = board.vertices.map((v) => vertexPosition(v, 10));
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    return {
+      hexes: board.hexes.map((hex) => ({ id: hex.id, fill: TERRAIN_COLORS[hex.terrain], points: hex.vertices.map((v) => `${points[v].x},${points[v].y}`).join(' ') })),
+      box: `${Math.min(...xs) - 2} ${Math.min(...ys) - 2} ${Math.max(...xs) - Math.min(...xs) + 4} ${Math.max(...ys) - Math.min(...ys) + 4}`,
+    };
+  }, [preset, style]);
+  return (
+    <svg className="map-thumb" viewBox={box} aria-hidden="true">
+      {hexes.map((hex) => (
+        <polygon key={hex.id} points={hex.points} fill={hex.fill} />
+      ))}
+    </svg>
+  );
+}
 
 export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMessage) => void }) {
   const isHost = room.you === room.host;
@@ -125,16 +150,26 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
                 ))}
               </select>
             </label>
-            <label className="field">
+            <div className="field map-types" role="radiogroup" aria-label="Map type">
               <span>Map type</span>
-              <select value={o.mapStyle} onChange={(e) => set({ mapStyle: e.target.value as MapStyle })}>
+              <div className="map-type-list">
                 {MAP_STYLES.map((style) => (
-                  <option key={style} value={style}>
-                    {MAP_STYLE_NAMES[style]}: {MAP_STYLE_HELP[style]}
-                  </option>
+                  <button
+                    key={style}
+                    type="button"
+                    role="radio"
+                    aria-checked={o.mapStyle === style}
+                    className={o.mapStyle === style ? 'map-type on' : 'map-type'}
+                    title={MAP_STYLE_HELP[style]}
+                    onClick={() => set({ mapStyle: style })}
+                  >
+                    <MapThumb preset={o.map === 'auto' ? auto : o.map} style={style} />
+                    <b>{MAP_STYLE_NAMES[style]}</b>
+                    <small>{MAP_STYLE_HELP[style]}</small>
+                  </button>
                 ))}
-              </select>
-            </label>
+              </div>
+            </div>
             <label className="field">
               <span>Most players</span>
               <select value={o.maxPlayers} onChange={(e) => set({ maxPlayers: Number(e.target.value) })}>
