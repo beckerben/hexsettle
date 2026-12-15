@@ -96,7 +96,7 @@ describe('map types', () => {
         const seen = new Set([0]);
         const queue = [0];
         while (queue.length > 0) for (const n of board.hexes[queue.pop()!].neighbors) if (!seen.has(n)) queue.push(n), seen.add(n);
-        if (style !== 'islands') expect(seen.size).toBe(board.hexes.length);
+        expect(seen.size).toBe(board.hexes.length);
         expect(board.ports.length).toBeGreaterThan(0);
         expect(board.hexes.filter((h) => h.terrain === 'desert').length).toBeGreaterThan(0);
       }
@@ -127,40 +127,46 @@ describe('map types', () => {
     }
   });
 
-  it('cuts two islands of about the same size, with ports on both and none in the channel', () => {
+  it('cuts two islands of about the same size, joined by one hex, with ports on both and none in the channel', () => {
     for (const preset of presets) {
       const rows = mapRowsFor(preset, 'islands');
       const board = generateBoard(rows, 'balanced', { rng: 3 }, 'islands');
-      expect(board.hexes).toHaveLength(layoutHexes(rows).length - rows.length);
-      const island = (from: number) => {
+      expect(board.hexes).toHaveLength(layoutHexes(rows).length - rows.length + 1);
+      const water = layoutHexes(rows).filter((c) => !board.hexes.some((h) => h.q === c.q && h.r === c.r));
+      expect(water.some((c) => c.r === 0)).toBe(false);
+      // Only the middle row holds the two islands together: take a hex out there and they part.
+      const reach = (from: number, without: number) => {
         const seen = new Set([from]);
         const queue = [from];
-        while (queue.length > 0) for (const n of board.hexes[queue.pop()!].neighbors) if (!seen.has(n)) queue.push(n), seen.add(n);
+        while (queue.length > 0)
+          for (const n of board.hexes[queue.pop()!].neighbors) if (n !== without && !seen.has(n)) queue.push(n), seen.add(n);
         return seen;
       };
-      const west = island(0);
-      const east = island(board.hexes.find((h) => !west.has(h.id))!.id);
-      expect(west.size + east.size).toBe(board.hexes.length);
+      const splits = board.hexes.filter((h) => reach(h.id === 0 ? 1 : 0, h.id).size < board.hexes.length - 1);
+      // In a middle row with no hex dead center, the hex beside the bridge is as narrow a way through.
+      expect(splits.length).toBeGreaterThanOrEqual(1);
+      expect(splits.length).toBeLessThanOrEqual(2);
+      for (const hex of splits) expect(hex.r).toBe(0);
+      const uneven = (hex: (typeof splits)[number]) => Math.abs(2 * reach(hex.id === 0 ? 1 : 0, hex.id).size - (board.hexes.length - 1));
+      const bridge = [...splits].sort((a, b) => uneven(a) - uneven(b))[0];
+      const west = reach(0, bridge.id);
+      const east = reach(board.hexes.find((h) => h.id !== bridge.id && !west.has(h.id))!.id, bridge.id);
+      expect(west.size + east.size).toBe(board.hexes.length - 1);
       expect(Math.abs(west.size - east.size)).toBeLessThanOrEqual(1);
-      // No corner is shared either, so no road or settlement joins the two.
+      // The islands share no corner of their own, so every road between them runs along the bridge.
       const corners = (hexes: Set<number>) => new Set([...hexes].flatMap((h) => board.hexes[h].vertices));
       const eastCorners = corners(east);
       expect([...corners(west)].some((v) => eastCorners.has(v))).toBe(false);
       const portHexes = board.ports.map((p) => board.edges[p.edge].hexes[0]);
       expect(portHexes.some((h) => west.has(h))).toBe(true);
       expect(portHexes.some((h) => east.has(h))).toBe(true);
-      // A port in the channel would sit in the row of the hex it is on, between its neighbors there.
-      const water = layoutHexes(rows).filter((c) => !board.hexes.some((h) => h.q === c.q && h.r === c.r));
       for (const port of board.ports) {
         const edge = board.edges[port.edge];
         const [a, b] = edge.vertices.map((v) => board.vertices[v]);
         const hex = board.hexes[edge.hexes[0]];
-        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-        for (const gap of water) {
-          // Lattice position of a hex center: x = 3q, y = 3r in the vertex grid's units.
-          const far = { x: 2 * mid.x - 3 * hex.q, y: 2 * mid.y - 3 * hex.r };
-          expect(Math.abs(far.x - 3 * gap.q) + Math.abs(far.y - 3 * gap.r)).toBeGreaterThan(0.5);
-        }
+        // The hex across the edge, in the corner grid, where a hex center is at (3q, 3r).
+        const far = { x: a.x + b.x - 3 * hex.q, y: a.y + b.y - 3 * hex.r };
+        for (const gap of water) expect(Math.abs(far.x - 3 * gap.q) + Math.abs(far.y - 3 * gap.r)).toBeGreaterThan(0.5);
       }
     }
   });

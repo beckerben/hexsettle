@@ -55,7 +55,7 @@ export const MAP_STYLE_HELP: Record<MapStyle, string> = {
   strip: 'a thin strip of land',
   clustered: 'each terrain in patches',
   ring: 'land around a lake',
-  islands: 'split by water, no crossing',
+  islands: 'joined by one hex of land',
   triangle: 'three sides, one hex at the top',
   square: 'four sides, even rows',
 };

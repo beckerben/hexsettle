@@ -170,7 +170,7 @@ addresses: visitors are counted by a salted hash that is discarded each day.
   `small` (19 hexes), `medium` (30), `large` (37), `huge` (44), `giant` (61).
   `mapStyle` picks the type: `classic`, `strip` (long and narrow), `clustered`
   (each terrain dealt in patches), `ring` (land around a lake), `islands` (two
-  islands with a channel nothing crosses), `triangle` or `square`.
+  islands joined by one hex of land), `triangle` or `square`.
   `mapRowsFor(preset, style)` gives the row lengths for a size and type.
 - **Options** live in `GameConfig`: victory point target, number placement,
   discard limit, friendly robber, the between-turns build phase, bank and deck

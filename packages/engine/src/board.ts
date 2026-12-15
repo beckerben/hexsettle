@@ -38,7 +38,7 @@ export interface Port {
 /**
  * How the map is shaped and dealt. "strip" is long and narrow, "clustered" deals each terrain in
  * patches, "ring" is a band of land around a lake, and "islands" is two islands with a channel
- * between them that nothing crosses. "triangle" and "square" are shapes made by their rows alone.
+ * between them and one hex of land joining them. "triangle" and "square" are shapes made by their rows alone.
  */
 export const MAP_STYLES = ['classic', 'strip', 'clustered', 'ring', 'islands', 'triangle', 'square'] as const;
 export type MapStyle = (typeof MAP_STYLES)[number];
@@ -108,8 +108,8 @@ export function layoutHexes(rows: number[]): { q: number; r: number }[] {
 
 /**
  * The hexes of a map that are land. Most styles use the whole layout. A ring drops the hexes deep
- * inside it, leaving a lake, and islands drop one hex from the middle of every row, leaving a
- * channel. A layout too small for either is left whole.
+ * inside it, leaving a lake, and islands drop one hex from the middle of every row but the middle
+ * one, leaving a channel with a single hex of land across it. A layout too small for either is left whole.
  */
 export function landHexes(rows: number[], style: MapStyle = 'classic'): { q: number; r: number }[] {
   const coords = layoutHexes(rows);
@@ -128,6 +128,8 @@ export function landHexes(rows: number[], style: MapStyle = 'classic'): { q: num
       const closest = row.filter((c) => Math.abs(across(c) - center) < nearest + 0.01);
       // A row with no hex dead center gives up the one to the left, then the right, by turns, so
       // the channel winds down the middle and the islands come out the same size.
+      // The middle row keeps its hex: the one way across.
+      if (r === 0) continue;
       const gone = closest.length > 1 ? closest[ties++ % 2] : closest[0];
       water.add(key(gone.q, gone.r));
     }

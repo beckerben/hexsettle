@@ -59,13 +59,13 @@ const RING_ROWS: Record<MapPreset, readonly number[]> = {
   giant: [6, 7, 8, 9, 10, 11, 10, 9, 8, 7, 6], // 54
 };
 
-/** Layouts two islands are cut from. The channel takes one hex from every row. */
+/** Layouts two islands are cut from. The channel takes one hex from every row but the middle one. */
 const ISLAND_ROWS: Record<MapPreset, readonly number[]> = {
-  small: [4, 5, 6, 5, 4], // 19 hexes of land
-  medium: [6, 7, 8, 7, 6], // 29
-  large: [5, 6, 7, 8, 7, 6, 5], // 37
-  huge: [6, 7, 8, 9, 8, 7, 6], // 44
-  giant: [6, 7, 8, 9, 10, 9, 8, 7, 6], // 61
+  small: [4, 5, 6, 5, 4], // 20 hexes of land
+  medium: [6, 7, 8, 7, 6], // 30
+  large: [5, 6, 7, 8, 7, 6, 5], // 38
+  huge: [6, 7, 8, 9, 8, 7, 6], // 45
+  giant: [6, 7, 8, 9, 10, 9, 8, 7, 6], // 62
 };
 
 const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
