@@ -362,6 +362,10 @@ function Players({ room, send }: { room: RoomView; send: Send }) {
   const seated = room.you !== null;
   const playing = game.phase !== 'gameOver';
   const isHost = room.you === room.host;
+  /** The player whose "…" is open. */
+  const [open, setOpen] = useState<number | null>(null);
+  /** The player the host is being asked about removing. */
+  const [removing, setRemoving] = useState<number | null>(null);
   const acting =
     game.phase === 'specialBuild'
       ? game.specialBuildQueue[0]
@@ -369,66 +373,65 @@ function Players({ room, send }: { room: RoomView; send: Send }) {
         ? null
         : game.currentPlayer;
   return (
-    <ul className="players">
-      {game.players.map((p) => {
-        const member = room.members[p.id];
-        const color = PLAYER_COLORS[p.id];
-        return (
-          <li key={p.id} className={p.id === acting ? 'player active' : 'player'} style={{ borderLeftColor: color.fill }}>
-            <div className="player-top">
-              <span className="swatch" style={{ background: color.fill }} />
-              <span className="member-name">{member?.name ?? `Player ${p.id + 1}`}</span>
-              {p.id === room.you && <span className="tag">you</span>}
-              {p.id === room.host && (
-                <span className="tag" title="The host can pause and resume the game">
-                  host
+    <>
+      <ul className="players">
+        {game.players.map((p) => {
+          const member = room.members[p.id];
+          const color = PLAYER_COLORS[p.id];
+          const name = member?.name ?? `Player ${p.id + 1}`;
+          const other = seated && playing && p.id !== room.you;
+          const person = other && member && !member.bot;
+          const none = [p.roadsLeft === 0 && 'roads', p.settlementsLeft === 0 && 'settlements', p.citiesLeft === 0 && 'cities'].filter(Boolean);
+          return (
+            <li key={p.id} className={p.id === acting ? 'player active' : 'player'} style={{ borderLeftColor: color.fill }}>
+              <div className="player-top">
+                <span className="swatch" style={{ background: color.fill }} />
+                <span className="member-name">{name}</span>
+                {p.id === room.you && <span className="tag">you</span>}
+                {p.id === room.host && (
+                  <span className="tag" title="The host can pause and resume the game">
+                    host
+                  </span>
+                )}
+                {member?.bot && <span className="tag">{member.standIn ? 'bot filling in' : 'bot'}</span>}
+                {member && !member.connected && <span className="tag tag-warn">away</span>}
+                <span className="points" title="Victory points">
+                  {p.totalPoints ?? p.publicPoints}
                 </span>
-              )}
-              {member?.bot && <span className="tag">{member.standIn ? 'bot filling in' : 'bot'}</span>}
-              {member && !member.connected && <span className="tag tag-warn">away</span>}
-              <span className="points" title="Victory points">
-                {p.totalPoints ?? p.publicPoints}
-              </span>
-            </div>
-            <div className="player-stats">
-              <span title="Resource cards in hand">Cards {p.resourceCount}</span>
-              <span title="Development cards in hand">Dev {p.devCardCount}</span>
-              <span title="Knights played. Three or more, and the most, earns the largest army (2 points).">
-                Knights {p.knightsPlayed}
-              </span>
-              <span title="Longest unbroken road. Five or more, and the longest, earns the longest road (2 points).">
-                Road {longestRoadLength(game, p.id)}
-              </span>
-              {game.longestRoad.owner === p.id && (
-                <span className="badge" title="Holds the longest road: 2 points">
-                  Longest road ({game.longestRoad.length})
+                <button
+                  className="player-more"
+                  aria-expanded={open === p.id}
+                  aria-label={`More about ${name}`}
+                  title="Pieces left to build, and options"
+                  onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
+                >
+                  …
+                </button>
+              </div>
+              <div className="player-stats">
+                <span title="Resource cards in hand">Cards {p.resourceCount}</span>
+                <span title="Development cards in hand">Dev {p.devCardCount}</span>
+                <span title="Knights played. Three or more, and the most, earns the largest army (2 points).">
+                  Knights {p.knightsPlayed}
                 </span>
-              )}
-              {game.largestArmy.owner === p.id && (
-                <span className="badge" title="Holds the largest army: 2 points">
-                  Largest army ({game.largestArmy.size})
+                <span title="Longest unbroken road. Five or more, and the longest, earns the longest road (2 points).">
+                  Road {longestRoadLength(game, p.id)}
                 </span>
-              )}
-            </div>
-            <div className="player-stats" title="Pieces this player can still build">
-              <span>Left to build:</span>
-              <span className={p.roadsLeft === 0 ? 'out' : undefined}>{p.roadsLeft} roads</span>
-              <span className={p.settlementsLeft === 0 ? 'out' : undefined}>{p.settlementsLeft} settlements</span>
-              <span className={p.citiesLeft === 0 ? 'out' : undefined}>{p.citiesLeft} cities</span>
-            </div>
-            {seated && playing && p.id !== room.you && (
-              <label className="player-decline" title="Their trade offers are turned down for you without asking. You can still make them a counter-offer.">
-                <input
-                  type="checkbox"
-                  checked={room.autoDecline.includes(p.id)}
-                  onChange={(e) => send({ t: 'autoDecline', seat: p.id, on: e.target.checked })}
-                />
-                Auto-decline their trades
-              </label>
-            )}
-            {seated && playing && member && !member.bot && p.id !== room.you && (member.takeover || isHost) && (
-              <div className="player-manage">
-                {member.takeover && (
+                {game.longestRoad.owner === p.id && (
+                  <span className="badge" title="Holds the longest road: 2 points">
+                    Longest road ({game.longestRoad.length})
+                  </span>
+                )}
+                {game.largestArmy.owner === p.id && (
+                  <span className="badge" title="Holds the largest army: 2 points">
+                    Largest army ({game.largestArmy.size})
+                  </span>
+                )}
+                {none.length > 0 && <span className="out">No {none.join(' or ')} left</span>}
+                {room.autoDecline.includes(p.id) && <span title="Their trade offers are turned down for you without asking">Auto-declining</span>}
+              </div>
+              {person && member.takeover && (
+                <div className="player-manage">
                   <button
                     className="btn btn-small"
                     title="A bot plays this seat until they come back"
@@ -436,26 +439,55 @@ function Players({ room, send }: { room: RoomView; send: Send }) {
                   >
                     Let a bot play
                   </button>
-                )}
-                {isHost && (
-                  <button
-                    className="btn btn-small"
-                    title="Take this player out of the game for good. A bot plays on in their seat."
-                    onClick={() => {
-                      if (window.confirm(`Remove ${member.name} from the game? A bot will play on in their seat and they cannot come back.`)) {
-                        send({ t: 'botTakeover', seat: p.id, forGood: true });
-                      }
-                    }}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            )}
-          </li>
-        );
-      })}
-    </ul>
+                </div>
+              )}
+              {open === p.id && (
+                <div className="player-extra">
+                  <div className="player-stats" title="Pieces this player can still build">
+                    <span>Left to build:</span>
+                    <span className={p.roadsLeft === 0 ? 'out' : undefined}>{p.roadsLeft} roads</span>
+                    <span className={p.settlementsLeft === 0 ? 'out' : undefined}>{p.settlementsLeft} settlements</span>
+                    <span className={p.citiesLeft === 0 ? 'out' : undefined}>{p.citiesLeft} cities</span>
+                  </div>
+                  {other && (
+                    <label className="player-decline" title="Their trade offers are turned down for you without asking. You can still make them a counter-offer.">
+                      <input
+                        type="checkbox"
+                        checked={room.autoDecline.includes(p.id)}
+                        onChange={(e) => send({ t: 'autoDecline', seat: p.id, on: e.target.checked })}
+                      />
+                      Auto-decline their trades
+                    </label>
+                  )}
+                  {person && isHost && (
+                    <div className="player-manage">
+                      <button className="btn btn-small" onClick={() => setRemoving(p.id)}>
+                        Remove from game…
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+      {removing !== null && (
+        <Modal title={`Remove ${room.members[removing]?.name ?? 'this player'}?`} onClose={() => setRemoving(null)}>
+          <p>A bot plays on in their seat, and they cannot come back to this game.</p>
+          <button
+            className="btn btn-danger btn-wide"
+            onClick={() => {
+              send({ t: 'botTakeover', seat: removing, forGood: true });
+              setRemoving(null);
+              setOpen(null);
+            }}
+          >
+            Remove from game
+          </button>
+        </Modal>
+      )}
+    </>
   );
 }
 
@@ -1190,7 +1222,7 @@ export function Game({
 
       <aside className="side">
         <Players room={room} send={send} />
-        {bank}
+        {game.bank !== null && bank}
         {costs}
         <div className="side-tabs" role="tablist">
           <button className={sideTab === 'log' ? 'side-tab on' : 'side-tab'} role="tab" aria-selected={sideTab === 'log'} onClick={() => setSideTab('log')}>

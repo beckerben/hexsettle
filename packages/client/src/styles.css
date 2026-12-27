@@ -623,6 +623,30 @@ select:focus-visible,
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* In a short window this panel scrolls by itself, so the page and the clock above it stay put. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The page itself never scrolls during a game on a computer. */
+.game:not(.phone) {
+  overflow: clip;
+}
+
+.side > * {
+  flex-shrink: 0;
+}
+
+.side > .players {
+  flex-shrink: 1;
+}
+
+.side .log {
+  flex: 1 0 90px;
+}
+
+.side .costs ul {
+  row-gap: 0;
 }
 
 .tray {
@@ -1739,6 +1763,44 @@ select:focus-visible,
   padding: 5px 8px;
 }
 
+/* The "…" on each player: details and options that are not needed at a glance */
+
+.player-more {
+  font: inherit;
+  font-weight: 800;
+  line-height: 1;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 7px 8px;
+  margin-right: -5px;
+  cursor: pointer;
+}
+
+.player-more:hover,
+.player-more[aria-expanded='true'] {
+  background: var(--panel-2);
+  color: var(--ink);
+}
+
+.phone .player-more {
+  min-width: 44px;
+  min-height: 36px;
+}
+
+.player-extra {
+  margin-top: 5px;
+  padding-top: 3px;
+  border-top: 1.5px solid var(--line);
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
 /* Handing a seat to a bot */
 
 .player-manage {
@@ -2004,6 +2066,7 @@ select:focus-visible,
 }
 
 .side .chat {
+  flex: 1 0 160px;
   padding: 8px 10px;
 }
 
@@ -2363,4 +2426,9 @@ html:has(.game) body {
 /* A long label must not squeeze its checkbox. */
 .check input {
   flex: none;
+}
+
+/* With the bank's counts hidden, the costs sit right under the players and need their own edge. */
+.side .players + .costs {
+  border-top: 1.5px solid var(--line);
 }
