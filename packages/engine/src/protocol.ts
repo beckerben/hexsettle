@@ -41,6 +41,9 @@ export const PIECE_LIMITS = {
   cities: [0, 10],
 } as const;
 
+/** The dice roll by themselves this long after a turn begins, whatever the time limit. */
+export const AUTO_ROLL_SECONDS = 5;
+
 export const TURN_SECONDS_CHOICES = [0, 15, 30, 45, 60, 90, 120, 180];
 export const SETUP_SECONDS_CHOICES = [0, 30, 60, 90, 120, 180, 300];
 
@@ -122,6 +125,8 @@ export interface RoomView {
   chat: ChatEntry[];
   /** Milliseconds left for whoever must act, measured when this was sent. Null when untimed. */
   timeLeftMs: number | null;
+  /** The clock is standing still while a trade offer is open. The game itself goes on. */
+  clockHeld: boolean;
   /** The clock is stopped; nobody can move until the host resumes. */
   paused: boolean;
   /** A player has asked for a pause, which takes effect once any other player agrees. */

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { RESOURCES, type ClientMessage, type RoomView, type ServerMessage } from '@hexsettle/engine';
+import { RESOURCES, type ClientMessage, type GameState, type RoomView, type ServerMessage } from '@hexsettle/engine';
 import { Hub, type Conn, type HubEvent } from '../src/hub';
 import type { RoomStore, SavedRoom } from '../src/roomStore';
 
@@ -490,22 +490,25 @@ describe('rooms', () => {
         return actor;
       };
       while (table.conns[0].room.game!.phase === 'setup') act();
-      // Roll, wait until two seconds remain, then make an offer: a move puts the clock back to full.
       let actor = act();
       while (actor.room.game!.phase !== 'main') actor = act();
-      vi.advanceTimersByTime(13_000);
       const you = actor.room.you!;
-      const hand = actor.room.game!.players[you].resources!;
-      const give = RESOURCES.find((r) => hand[r] > 0)!;
-      const want = RESOURCES.find((r) => r !== give)!;
-      timed.handle(actor, { t: 'action', action: { type: 'offerTrade', player: you, give: { [give]: 1 }, want: { [want]: 1 } } });
-      expect(actor.lastError).toBeNull();
+      // Give them plenty to build with, straight into the server's copy of the game.
+      const rooms = (timed as unknown as { rooms: Map<string, { state: GameState }> }).rooms;
+      const state = () => rooms.get(actor.room.code)!.state;
+      for (const r of RESOURCES) state().players[you].resources[r] = 9;
+      const build = () => {
+        timed.handle(actor, { t: 'action', action: { type: 'buyDevCard', player: you } });
+        expect(actor.lastError).toBeNull();
+      };
+      // Two seconds remain when they buy a card: the clock goes back to full.
+      vi.advanceTimersByTime(13_000);
+      build();
       expect(actor.room.timeLeftMs).toBe(15_000);
       // Keep making moves: the clock keeps resetting, but only until five limits (75s) have passed.
-      const offer = () => timed.handle(actor, { t: 'action', action: { type: 'offerTrade', player: you, give: { [give]: 1 }, want: { [want]: 1 } } });
       for (let i = 0; i < 4; i++) {
         vi.advanceTimersByTime(14_000);
-        offer();
+        build();
         expect(actor.room.game!.currentPlayer).toBe(you);
       }
       // 13 + 56 = 69 seconds gone, so only 6 are left however fresh the last move was.

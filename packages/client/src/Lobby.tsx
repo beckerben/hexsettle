@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import {
+  AUTO_ROLL_SECONDS,
   BOT_LEVELS,
   MAP_PRESETS,
   MAP_STYLES,
@@ -238,7 +239,9 @@ export function Lobby({ room, send }: { room: RoomView; send: (message: ClientMe
               </select>
             </label>
             <label className="field">
-              <span>Time limit per step (resets after each move you make)</span>
+              <span>
+                Time limit per step (resets when you build or play a card, and pauses while your trade offer is open). The dice always roll by themselves after {AUTO_ROLL_SECONDS} seconds.
+              </span>
               <select value={o.turnSeconds} onChange={(e) => set({ turnSeconds: Number(e.target.value) })}>
                 {TURN_SECONDS_CHOICES.map((seconds) => (
                   <option key={seconds} value={seconds}>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  AUTO_ROLL_SECONDS,
   COSTS,
   RESOURCES,
   bagTotal,
@@ -287,7 +288,8 @@ function Die({ value }: { value: number }) {
   );
 }
 
-function Countdown({ deadline, mine }: { deadline: number | null; mine: boolean }) {
+/** `rolling`: counting down to the automatic roll, which happens every turn and is nothing to hurry over. */
+function Countdown({ deadline, mine, rolling }: { deadline: number | null; mine: boolean; rolling: boolean }) {
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     if (deadline === null) return;
@@ -298,12 +300,15 @@ function Countdown({ deadline, mine }: { deadline: number | null; mine: boolean 
   const left = deadline === null ? null : Math.max(0, Math.ceil((deadline - now) / 1000));
   // Tick through your own last five seconds.
   useEffect(() => {
-    if (mine && left !== null && left > 0 && left <= 5) sfx.tick();
-  }, [left, mine]);
+    if (mine && !rolling && left !== null && left > 0 && left <= 5) sfx.tick();
+  }, [left, mine, rolling]);
   if (left === null) return null;
-  const classes = ['clock', left <= 10 ? 'low' : '', mine ? 'mine' : ''].join(' ');
+  const classes = ['clock', left <= 10 && !rolling ? 'low' : '', mine ? 'mine' : ''].join(' ');
   return (
-    <span className={classes} title="Time left for this step. When it runs out the game moves on by itself.">
+    <span
+      className={classes}
+      title={rolling ? 'The dice roll by themselves when this runs out.' : 'Time left for this step. When it runs out the game moves on by itself.'}
+    >
       {left}s
     </span>
   );
@@ -537,6 +542,7 @@ function GameDetails({ room }: { room: RoomView }) {
     ['Dice', config.dice === 'balanced' ? 'Balanced' : 'Random'],
     ['Number tokens', config.numberPlacement === 'balanced' ? '6s and 8s kept apart' : 'Fully random'],
     ['Time limit per step', room.options.turnSeconds === 0 ? 'None' : `${room.options.turnSeconds} seconds`],
+    ['Dice roll by themselves', `After ${AUTO_ROLL_SECONDS} seconds`],
     ['Time for each starting placement', room.options.setupSeconds === 0 ? 'No limit' : `${room.options.setupSeconds} seconds`],
     ['Discard on a 7 above', `${config.discardLimit} cards`],
     ['Build between turns', config.specialBuildPhase ? 'On' : 'Off'],
@@ -700,7 +706,13 @@ export function Game({
         {yourMove && !over && <b className="your-move-tag">Your move</b>}
         {statusText(room)}
       </span>
-      <Countdown deadline={deadline} mine={yourMove} />
+      {room.clockHeld && room.timeLeftMs !== null ? (
+        <span className="clock" title="The clock is paused while a trade offer is open, for up to one time limit per turn.">
+          {Math.ceil(room.timeLeftMs / 1000)}s paused
+        </span>
+      ) : (
+        <Countdown deadline={deadline} mine={yourMove} rolling={game.phase === 'roll'} />
+      )}
       <Dice dice={game.dice} rollKey={`${game.turnNumber}:${game.dice?.join('-')}`} />
       {over && !resultsOpen && (
         <button className="btn btn-small btn-primary" onClick={() => setResultsOpen(true)}>

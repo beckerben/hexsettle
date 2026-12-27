@@ -1,5 +1,6 @@
 import { randomBytes, randomInt } from 'node:crypto';
 import {
+  AUTO_ROLL_SECONDS,
   BOT_LEVELS,
   DEFAULT_ROOM_OPTIONS,
   MAP_PRESETS,
@@ -96,6 +97,12 @@ interface Room {
   paused: boolean;
   /** Time that was left on the clock when the host paused. */
   pausedLeftMs: number | null;
+  /** When the host paused. */
+  pausedAt: number;
+  /** The clock is standing still for an open trade offer: what was left on it, and since when. */
+  hold: { leftMs: number; since: number } | null;
+  /** How long offers have held the clock in the turn with this number. */
+  heldInTurn: { turn: number; ms: number };
   /** A pause someone has asked for and nobody has agreed to yet. */
   pauseRequest: { id: number; clientId: string; timer: ReturnType<typeof setTimeout> } | null;
   /** When the host of a game in progress went away. After a while the role passes to someone present. */
@@ -130,6 +137,8 @@ const CHAT_WINDOW_MS = 10_000;
 const IDLE_ROOM_MS = 12 * 60 * 60 * 1000;
 /** However many moves reset the clock, one turn never lasts longer than this many time limits. */
 const TURN_CAP_FACTOR = 5;
+/** What a completed trade, with a player or the bank, adds to the clock. */
+const TRADE_BONUS_MS = 5_000;
 /** A player who has left gets only this long, so the table is not kept waiting. */
 const AWAY_LIMIT_MS = 8_000;
 /** Someone connected who lets the clock run out this many times in a row is treated as away until they move. */
@@ -299,6 +308,9 @@ export class Hub {
         turnTimer: null,
         paused: false,
         pausedLeftMs: null,
+        pausedAt: 0,
+        hold: null,
+        heldInTurn: { turn: 0, ms: 0 },
         pauseRequest: null,
         hostGoneAt: Date.now(),
         startedAt: saved.startedAt ?? Date.now(),
@@ -421,6 +433,9 @@ export class Hub {
           turnTimer: null,
           paused: false,
           pausedLeftMs: null,
+          pausedAt: 0,
+          hold: null,
+          heldInTurn: { turn: 0, ms: 0 },
           pauseRequest: null,
           startedAt: 0,
           restored: false,
@@ -692,7 +707,8 @@ export class Hub {
         this.play(room, action);
         // A move of their own shows the player is here.
         delete room.seats[seat].strikes;
-        this.extendClock(room, seat);
+        this.restoreClock(room, seat);
+        this.extendClock(room, seat, action.type);
         break;
       }
 
@@ -843,7 +859,9 @@ export class Hub {
 
   private pause(room: Room): void {
     this.dropPauseRequest(room);
+    this.endHold(room);
     room.paused = true;
+    room.pausedAt = Date.now();
     room.pausedLeftMs = room.deadline === null ? null : Math.max(0, room.deadline - Date.now());
     if (room.turnTimer) clearTimeout(room.turnTimer);
     room.turnTimer = null;
@@ -878,6 +896,8 @@ export class Hub {
 
   private resume(room: Room): void {
     room.paused = false;
+    // Time spent paused does not count toward the longest a turn may last.
+    room.stageStartedAt += Date.now() - room.pausedAt;
     const left = room.pausedLeftMs;
     room.pausedLeftMs = null;
     if (left !== null && room.state && Hub.stageOf(room.state) === room.stageKey) {
@@ -978,6 +998,7 @@ export class Hub {
 
   /** Milliseconds allowed for the step the game is on. 0 means untimed. */
   private static limitFor(room: Room, state: GameState): number {
+    if (state.phase === 'roll') return AUTO_ROLL_SECONDS * 1000;
     return (state.phase === 'setup' ? room.options.setupSeconds : room.options.turnSeconds) * 1000;
   }
 
@@ -995,7 +1016,11 @@ export class Hub {
     }
     if (room.paused) return;
     const key = Hub.stageOf(state);
-    if (key === room.stageKey) return;
+    if (key === room.stageKey) {
+      this.holdForTrade(room, state);
+      return;
+    }
+    this.endHold(room);
     room.stageKey = key;
     room.stageStartedAt = Date.now();
     // Away: no connection, or connected but letting every clock run out.
@@ -1005,6 +1030,7 @@ export class Hub {
     });
     room.shortened = away && limit > AWAY_LIMIT_MS;
     this.setDeadline(room, Date.now() + (away ? Math.min(limit, AWAY_LIMIT_MS) : limit));
+    this.holdForTrade(room, state);
   }
 
   /**
@@ -1031,27 +1057,79 @@ export class Hub {
   }
 
   private stopClock(room: Room): void {
+    this.endHold(room);
     if (room.turnTimer) clearTimeout(room.turnTimer);
     room.turnTimer = null;
     room.stageKey = null;
     room.deadline = null;
   }
 
+  /** The latest the step being timed may end, however many moves are made in it. */
+  private static latestEnd(room: Room): number {
+    return room.stageStartedAt + TURN_CAP_FACTOR * room.options.turnSeconds * 1000;
+  }
+
   /**
-   * A move on your own turn (a build, a trade, an offer) puts the clock back to the full limit,
-   * so the limit is time to think about the next thing, not a budget for the whole turn. One
-   * turn can still never run longer than TURN_CAP_FACTOR limits, or it could be stalled forever.
+   * Stop the clock while a trade offer is open, so waiting for answers costs its maker nothing,
+   * and start it again where it stopped once the offer is gone. Offers can hold the clock for
+   * one time limit per turn in all; after that it runs even with an offer open.
    */
-  private extendClock(room: Room, seat: number): void {
+  private holdForTrade(room: Room, state: GameState): void {
+    const open = state.phase === 'main' && state.trade !== null;
+    if (!open) {
+      this.endHold(room);
+      return;
+    }
+    if (room.hold || room.deadline === null) return;
+    if (room.heldInTurn.turn !== state.turnNumber) room.heldInTurn = { turn: state.turnNumber, ms: 0 };
+    const now = Date.now();
+    const allowed = Math.min(room.options.turnSeconds * 1000 - room.heldInTurn.ms, Hub.latestEnd(room) - now);
+    if (allowed <= 0) return;
+    room.hold = { leftMs: Math.max(0, room.deadline - now), since: now };
+    room.deadline = null;
+    if (room.turnTimer) clearTimeout(room.turnTimer);
+    room.turnTimer = setTimeout(() => {
+      room.turnTimer = null;
+      this.guarded(room, 'trade wait', () => {
+        this.endHold(room);
+        this.broadcast(room);
+      });
+    }, allowed);
+    room.turnTimer.unref?.();
+  }
+
+  /** Start a held clock again with the time that was left on it. */
+  private endHold(room: Room): void {
+    const hold = room.hold;
+    if (!hold) return;
+    const now = Date.now();
+    room.hold = null;
+    room.heldInTurn.ms += now - hold.since;
+    this.setDeadline(room, Math.min(now + hold.leftMs, Hub.latestEnd(room)));
+  }
+
+  /**
+   * Building or playing a card on your own turn puts the clock back to the full limit, so the
+   * limit is time to think about the next thing, not a budget for the whole turn. A completed
+   * trade only adds a little, and making or cancelling an offer adds nothing, so trading cannot
+   * be used to stall. One turn can still never run longer than TURN_CAP_FACTOR limits.
+   */
+  private extendClock(room: Room, seat: number, move: Action['type']): void {
     const state = room.state;
-    if (!state || room.deadline === null) return;
+    if (!state || (room.deadline === null && !room.hold)) return;
+    if (move === 'offerTrade' || move === 'cancelTrade') return;
     const mine =
       (state.phase === 'main' && state.currentPlayer === seat) ||
       (state.phase === 'specialBuild' && state.specialBuildQueue[0] === seat);
     if (!mine || Hub.stageOf(state) !== room.stageKey) return;
+    const now = Date.now();
     const limit = room.options.turnSeconds * 1000;
-    const fresh = Math.min(Date.now() + limit, room.stageStartedAt + TURN_CAP_FACTOR * limit);
-    if (fresh > room.deadline) this.setDeadline(room, fresh);
+    const left = room.hold ? room.hold.leftMs : room.deadline! - now;
+    const traded = move === 'confirmTrade' || move === 'bankTrade';
+    const fresh = Math.min(traded ? left + TRADE_BONUS_MS : limit, limit, Hub.latestEnd(room) - now);
+    if (fresh <= left) return;
+    if (room.hold) room.hold.leftMs = fresh;
+    else this.setDeadline(room, now + fresh);
   }
 
   /**
@@ -1115,7 +1193,8 @@ export class Hub {
         auto(current, asBot(current));
         break;
       case 'roll':
-        auto(current, () => ({ type: 'rollDice', player: current }));
+        // Expected on any turn, so it is not logged as running out of time or held against the player.
+        this.play(room, { type: 'rollDice', player: current });
         break;
       case 'discard':
         for (const seat of Object.keys(state.pendingDiscards).map(Number)) auto(seat, asBot(seat));
@@ -1335,9 +1414,12 @@ export class Hub {
       }),
       timeLeftMs: room.paused
         ? room.pausedLeftMs
-        : room.deadline === null
-          ? null
-          : Math.max(0, room.deadline - Date.now()),
+        : room.hold
+          ? room.hold.leftMs
+          : room.deadline === null
+            ? null
+            : Math.max(0, room.deadline - Date.now()),
+      clockHeld: room.hold !== null,
       paused: room.paused,
       pauseRequest:
         room.pauseRequest && state && state.phase !== 'gameOver' && !room.paused

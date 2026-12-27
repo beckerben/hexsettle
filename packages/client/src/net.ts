@@ -178,8 +178,8 @@ export function useConnection(): Connection {
           const mine = message.room.you === null ? undefined : message.room.members[message.room.you];
           if (mine && !savedName()) saveName(mine.name);
           // The server sends time remaining, not a clock time, so the two clocks need not agree.
-          const { timeLeftMs, paused } = message.room;
-          setDeadline(timeLeftMs === null || paused ? null : Date.now() + timeLeftMs);
+          const { timeLeftMs, paused, clockHeld } = message.room;
+          setDeadline(timeLeftMs === null || paused || clockHeld ? null : Date.now() + timeLeftMs);
           const suffix = message.room.you === null ? '/watch' : '';
           const hash = `#${message.room.code}${suffix}`;
           if (location.hash !== hash) history.replaceState(null, '', hash);
