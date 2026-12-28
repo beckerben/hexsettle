@@ -3,6 +3,7 @@ import { mapHexCount, MAX_NAME_LENGTH, MAX_PLAYERS, type OpenGame } from '@hexse
 import { MAP_STYLE_NAMES } from './theme';
 import { useInstall } from './install';
 import { clientId, hashTarget, saveName, savedName, type Connection } from './net';
+import { VERSION } from './version';
 
 /**
  * Where to get the code this site runs. The license (AGPL) asks every site running the game to
@@ -154,6 +155,7 @@ export function Home({ conn }: { conn: Connection }) {
           <a href={SOURCE_URL} target="_blank" rel="noreferrer">
             Source code
           </a>
+          {` · Version ${VERSION}`}
         </p>
       </div>
     </main>

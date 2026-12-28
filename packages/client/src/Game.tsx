@@ -24,6 +24,7 @@ import { Chat, useUnreadChat } from './Chat';
 import { Results } from './Results';
 import { useAlertsSetting, useTurnAlerts } from './alerts';
 import { Modal } from './ui';
+import { VERSION } from './version';
 
 type Mode = 'road' | 'settlement' | 'city' | null;
 type RobberMove = Extract<Action, { type: 'moveRobber' }>;
@@ -569,6 +570,7 @@ function GameDetails({ room }: { room: RoomView }) {
   const { config, board } = room.game!;
   const rows: [string, string][] = [
     ['Game code', room.code],
+    ['HexSettle version', VERSION],
     ['Points to win', String(config.victoryPoints)],
     ['Map', `${board.hexes.length} hexes, ${MAP_STYLE_NAMES[config.mapStyle ?? 'classic'].toLowerCase()}`],
     ['Dice', config.dice === 'balanced' ? 'Balanced' : 'Random'],
@@ -1171,7 +1173,9 @@ export function Game({
   return (
     <div className="game">
       <header className={yourMove && !over ? 'topbar your-move' : 'topbar'}>
-        <span className="brand">HexSettle</span>
+        <span className="brand" title={`Version ${VERSION}`}>
+          HexSettle
+        </span>
         <span className="room-chip" title="Game code">
           {room.code}
         </span>
